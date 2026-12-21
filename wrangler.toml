@@ -1,0 +1,11 @@
+name = "filmstory-tmdb"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+# Secret: TMDB_API_KEY
+#   npx wrangler secret put TMDB_API_KEY
+#
+# Browser origins allowed to call the proxy. Add your custom domain here if you
+# move off https://whotheheckisleo.github.io.
+[vars]
+ALLOWED_ORIGINS = "https://whotheheckisleo.github.io,http://localhost:5173,http://127.0.0.1:5173"

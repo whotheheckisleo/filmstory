@@ -1,0 +1,840 @@
+/* Year-in-Review inspired skin: deep ink-violet base, lavender/bone text, tangerine accent,
+   and full-bleed jewel-toned chapters for All time / By year. */
+
+:root {
+  --fs-bg: #0d0c1a;
+  --fs-bg-2: #15142a;
+  --fs-card: #1c1a34;
+  --fs-raised: #272240;
+  --fs-line: rgba(240, 234, 255, 0.15);
+  --fs-line-2: rgba(240, 234, 255, 0.3);
+  --fs-text: #f4efff;
+  --fs-secondary: #cfc7e6;
+  --fs-muted: #a79fbf;
+  --fs-faint: #8d84a6;
+  --fs-accent: #ff7b45;
+  --fs-blue: var(--fs-accent);
+  --fs-green: var(--fs-accent);
+  --fs-orange: var(--fs-accent);
+  --night: var(--fs-bg);
+  --panel: var(--fs-bg-2);
+  --panel-2: var(--fs-raised);
+  --line: var(--fs-line);
+  --line-2: var(--fs-line-2);
+  --bone: var(--fs-text);
+  --muted: var(--fs-secondary);
+  --faint: var(--fs-muted);
+  --tungsten: var(--fs-accent);
+  --ember: var(--fs-accent);
+  --focus: var(--fs-accent);
+  --logo: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+  --radius-control: 2px;
+  --radius-card: 3px;
+  --radius-panel: 3px;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--fs-bg);
+  color: var(--fs-text);
+}
+
+::selection {
+  background: var(--fs-accent);
+  color: #121124;
+}
+
+/* ---------- Archive surfaces ---------- */
+.profile-head {
+  border-radius: 4px;
+  border-color: var(--fs-line);
+}
+
+.person-preview,
+.decade-preview,
+.world-focus,
+.world-map-wrap,
+.calendar-main,
+.diary-panel,
+.matrix-section,
+.ratings-layout .live-films,
+.context-block,
+.record-aside .context-block,
+.import-modal,
+.landing-modal,
+.data-dialog,
+.tmdb-panel,
+.recap-shell {
+  border-radius: 3px;
+  border-color: var(--fs-line);
+  background: var(--fs-bg-2);
+  box-shadow: none;
+}
+
+.tile-poster,
+.tile-poster img,
+.fav-poster,
+.most-watched-poster,
+.hl-poster,
+.milestone-poster,
+.milestone-entry .milestone-poster,
+.decade-film-poster,
+.world-focus-poster,
+.person-film-poster,
+.person-photo {
+  border-radius: 3px;
+}
+
+.person-photo {
+  border-radius: 2px;
+}
+
+.fav-poster,
+.person-film-poster,
+.hl-poster,
+.milestone-entry .milestone-poster,
+.decade-film-poster {
+  box-shadow: 0 0 0 1px rgba(244, 239, 255, 0.16);
+}
+
+.fav-poster:hover,
+.person-film:hover .person-film-poster,
+.hl-item:hover .hl-poster,
+.milestone-entry:hover .milestone-poster,
+.decade-film:hover .decade-film-poster {
+  box-shadow: 0 0 0 2px var(--fs-accent);
+}
+
+/* ---------- Buttons + tabs ---------- */
+.primary-button,
+.secondary-button,
+.import-close,
+.tmdb-close,
+.dialog-close,
+.guide-link,
+.top-carousel-btn,
+.world-zoom-btn,
+.landing-how {
+  border-radius: 2px;
+}
+
+.primary-button {
+  border-color: var(--fs-text);
+  background: var(--fs-text);
+  color: #121124;
+}
+
+.primary-button:hover,
+.drop-zone:hover .primary-button,
+.tmdb-actions .primary-button {
+  border-color: var(--fs-accent);
+  background: var(--fs-accent);
+  color: #121124;
+}
+
+.secondary-button {
+  border-color: var(--fs-line-2);
+  background: transparent;
+  color: var(--fs-text);
+}
+
+.secondary-button:hover {
+  border-color: var(--fs-accent);
+  color: var(--fs-accent);
+}
+
+.scope-toggle {
+  border-radius: 2px;
+  padding: 2px;
+  background: var(--fs-bg-2);
+}
+
+.scope-tab,
+.year-tab {
+  border-radius: 2px;
+}
+
+.scope-tab.is-on,
+.year-tab.is-on {
+  background: var(--fs-accent);
+  color: #121124;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.scope-tab:hover,
+.year-tab:hover {
+  color: var(--fs-text);
+}
+
+.scope-tab.is-on:hover,
+.year-tab.is-on:hover {
+  color: #121124;
+}
+
+/* ---------- Landing / modals ---------- */
+.drop-zone {
+  border-radius: 3px;
+  border-color: var(--fs-line-2);
+  background: var(--fs-bg-2);
+}
+
+.drop-zone:hover,
+.drop-zone:focus-within,
+.drop-zone.is-dragging {
+  border-color: var(--fs-accent);
+  background: var(--fs-card);
+}
+
+.import-overlay,
+.tmdb-overlay {
+  background: rgba(8, 7, 18, 0.8);
+}
+
+.import-modal,
+.tmdb-panel,
+.data-dialog,
+.landing-modal {
+  border-color: var(--fs-line-2);
+  background: var(--fs-card);
+}
+
+.landing-modal .primary-button {
+  border-color: var(--fs-accent);
+  background: var(--fs-accent);
+  color: #121124;
+}
+
+.landing-modal .primary-button:hover {
+  border-color: var(--fs-text);
+  background: var(--fs-text);
+  color: #121124;
+}
+
+.films-toolbar select,
+.scope-select {
+  border-radius: 2px;
+  background-color: var(--fs-bg-2);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6' viewBox='0 0 9 6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23cfc7e6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  color: var(--fs-text);
+}
+
+.films-toolbar select:hover,
+.scope-select:hover {
+  border-color: var(--fs-accent);
+}
+
+/* ---------- Year-in-Review chapters: All time + By year ---------- */
+#main[data-mode="all"],
+#main[data-mode="year"] {
+  padding-bottom: 0;
+}
+
+#main[data-mode="all"] {
+  padding-top: 38px;
+}
+
+#main[data-mode="year"] {
+  padding-top: 6px;
+}
+
+#main[data-mode="year"] > .scope-tab-row {
+  margin-top: 0;
+  margin-bottom: 8px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+#main[data-mode="year"] > .scope-tab-row .year-tabs {
+  gap: 2px;
+}
+
+#main[data-mode="year"] > .scope-tab-row .year-tab {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+@media (max-width: 760px) {
+  #main[data-mode="year"] > .scope-tab-row .year-tab {
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+}
+
+#main[data-mode="year"] > header.profile-head {
+  margin-top: 0;
+}
+
+/* Opening splash: full-bleed indigo hero + figures slab */
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  overflow: visible;
+  align-items: end;
+  min-height: clamp(480px, 64vh, 680px);
+  margin: -38px 0 0;
+  padding: clamp(72px, 8vw, 120px) clamp(28px, 4vw, 56px) clamp(56px, 6vw, 88px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head::before,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head::before {
+  z-index: -2;
+  background-color: #202864;
+  background-image: var(--hero-bg, none);
+  background-size: cover;
+  background-position: center;
+  opacity: 1;
+  filter: saturate(0.9) brightness(0.82);
+  transform: none;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head::after {
+  z-index: -1;
+  background-color: transparent;
+  background-image: linear-gradient(
+    180deg,
+    rgba(8, 7, 18, 0.14) 0%,
+    rgba(8, 7, 18, 0.42) 42%,
+    rgba(8, 7, 18, 0.84) 82%,
+    rgba(8, 7, 18, 0.94) 100%
+  );
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head .profile-kicker {
+  color: #e6d8f5;
+  opacity: 0.82;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head h1 {
+  color: #f6f1ff;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head .profile-bio,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head .view-sub {
+  color: #e6dcf8;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head.profile-head--solo {
+  min-height: clamp(340px, 44vh, 480px);
+  padding-bottom: clamp(34px, 3.2vw, 48px);
+}
+
+#main[data-mode="year"] > header.profile-head {
+  padding-bottom: clamp(34px, 3.2vw, 48px);
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures {
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  margin: 0;
+  margin: 0;
+  padding: 30px 0 38px;
+  border: 0;
+}
+
+@media (min-width: 761px) and (max-width: 1240px) {
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure,
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure:first-child {
+    padding: 16px 18px 18px;
+    border-left: 1px solid rgba(244, 239, 255, 0.18);
+    border-top: 0;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure:nth-child(4n + 1) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure:nth-child(n + 5) {
+    border-top: 1px solid rgba(244, 239, 255, 0.18);
+  }
+}
+
+@media (max-width: 760px) {
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+  background: rgb(var(--splash-rgb, 32, 40, 100));
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure {
+  border-left-color: rgba(244, 239, 255, 0.18);
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure strong {
+  color: #f6f1ff;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures .stat-figure span {
+  color: #cfc4e8;
+}
+
+/* Colored full-bleed chapters with generous scroll spacing */
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section {
+  --wash: #1c1b3e;
+  position: relative;
+  isolation: isolate;
+  z-index: 0;
+  --wash-rgb: 60, 23, 37;
+  margin-top: 0;
+  padding: clamp(64px, 6.5vw, 100px) 0;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+  background-color: rgb(var(--wash-rgb));
+  background-image: linear-gradient(
+    180deg,
+    rgba(8, 7, 18, 0.74) 0%,
+    rgba(8, 7, 18, 0.66) 46%,
+    rgba(8, 7, 18, 0.86) 100%
+  );
+  background-size: cover;
+  background-position: center;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section.has-bg::before {
+  background-image:
+    linear-gradient(180deg, rgba(8, 7, 18, 0.74) 0%, rgba(8, 7, 18, 0.66) 46%, rgba(8, 7, 18, 0.86) 100%),
+    var(--section-bg);
+}
+
+/* One big horizontal 35mm film strip between chapters */
+.film-strip {
+  position: relative;
+  isolation: isolate;
+  height: 56px;
+}
+
+.film-strip::before,
+.film-strip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+}
+
+.film-strip::before {
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  background-color: #08070f;
+  background-image:
+    repeating-linear-gradient(90deg, transparent 0 14px, rgba(244, 239, 255, 0.82) 14px 28px, transparent 28px 44px),
+    repeating-linear-gradient(90deg, transparent 0 14px, rgba(244, 239, 255, 0.82) 14px 28px, transparent 28px 44px);
+  background-size: 44px 8px, 44px 8px;
+  background-position: 0 8px, 0 calc(100% - 8px);
+  background-repeat: repeat-x, repeat-x;
+  box-shadow:
+    inset 0 1px 0 rgba(244, 239, 255, 0.18),
+    inset 0 -1px 0 rgba(244, 239, 255, 0.18);
+}
+
+.film-strip::after {
+  top: 19px;
+  bottom: 19px;
+  z-index: 1;
+  background-color: rgba(244, 239, 255, 0.035);
+  background-image: repeating-linear-gradient(90deg, transparent 0 134px, rgba(244, 239, 255, 0.16) 134px 136px);
+  background-size: 136px 100%;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .section-bar {
+  margin-bottom: 34px;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .section-bar h2 {
+  font-size: clamp(30px, 3.2vw, 44px) !important;
+  font-weight: 600 !important;
+  line-height: 1.05;
+  letter-spacing: -0.025em !important;
+  color: #fbf7ff;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .block-meta {
+  color: rgba(244, 239, 255, 0.68);
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .person-preview,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .decade-preview,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .world-focus,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .world-map-wrap {
+  background: rgba(10, 9, 24, 0.32);
+  border-color: rgba(244, 239, 255, 0.16);
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .rank-header,
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .person-columns {
+  color: rgba(244, 239, 255, 0.62);
+}
+
+/* Chapter color washes */
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-top-films"] {
+  --wash-rgb: 60, 23, 37;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-most-watched"] {
+  --wash-rgb: 34, 35, 90;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-activity"] {
+  --wash-rgb: 47, 28, 72;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-milestones"] {
+  --wash-rgb: 28, 37, 79;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-decades"] {
+  --wash-rgb: 58, 27, 45;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-discover"] {
+  --wash-rgb: 37, 31, 87;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-directors"] {
+  --wash-rgb: 51, 26, 51;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-actors"] {
+  --wash-rgb: 29, 43, 92;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-crew"] {
+  --wash-rgb: 42, 27, 63;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-breakdown"] {
+  --wash-rgb: 26, 35, 80;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-world"] {
+  --wash-rgb: 26, 33, 76;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-highlow"] {
+  --wash-rgb: 59, 24, 34;
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-year-films"] {
+  --wash-rgb: 42, 33, 79;
+}
+
+/* ---------- Maps, charts, heat maps ---------- */
+.world-zoom-btn {
+  background: rgba(13, 12, 26, 0.9);
+}
+
+.world-zoom-btn:hover:not(:disabled) {
+  border-color: var(--fs-accent);
+  color: var(--fs-accent);
+}
+
+.world-country {
+  fill: #1b1a30;
+  stroke: #0d0c1a;
+}
+
+.world-country.level-1 {
+  fill: #432b3f;
+}
+
+.world-country.level-2 {
+  fill: #74332e;
+}
+
+.world-country.level-3 {
+  fill: #bc482b;
+}
+
+.world-country.level-4 {
+  fill: var(--fs-accent);
+}
+
+.world-map.has-focus .world-country.is-hover,
+.world-country.is-active:hover,
+.world-country.is-active:focus-visible {
+  fill: var(--fs-text);
+}
+
+.ls-0 {
+  background: #1b1a30;
+  border-color: #2c2a4a;
+}
+
+.ls-1,
+.cal-day.level-1,
+.ym-cell.level-1,
+.rm-cell.level-1,
+.legend-scale .ls-1 {
+  background: #34263a;
+  color: var(--fs-text);
+}
+
+.ls-2,
+.cal-day.level-2,
+.ym-cell.level-2,
+.rm-cell.level-2,
+.legend-scale .ls-2 {
+  background: #63302f;
+  color: var(--fs-text);
+}
+
+.ls-3,
+.cal-day.level-3,
+.ym-cell.level-3,
+.rm-cell.level-3,
+.legend-scale .ls-3 {
+  background: #ae4429;
+  color: var(--fs-text);
+}
+
+.ls-4,
+.cal-day.level-4,
+.ym-cell.level-4,
+.rm-cell.level-4,
+.legend-scale .ls-4 {
+  background: var(--fs-accent);
+  color: #121124;
+  font-weight: 600;
+}
+
+.chart-bar.is-prev {
+  fill: rgba(244, 239, 255, 0.22);
+}
+
+.rating-bar {
+  fill: rgba(244, 239, 255, 0.28);
+}
+
+.chart-tick {
+  fill: var(--fs-faint);
+}
+
+.chart-label {
+  fill: var(--fs-secondary);
+}
+
+/* Warm-neutral focus rings everywhere */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline-color: var(--fs-accent);
+}
+
+.scroll-progress {
+  background: var(--fs-accent);
+}
+
+/* Poster titles on fallback surface */
+.poster-fallback {
+  background: var(--fs-raised);
+  color: var(--fs-secondary);
+}
+
+/* Mobile spacing for the chapter layout */
+@media (max-width: 760px) {
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .profile-head {
+    min-height: 420px;
+    margin-top: -24px;
+    padding: 56px 20px 44px;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stat-figures {
+    padding: 22px 0 26px;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section {
+    margin-top: 0;
+    padding: 48px 0;
+  }
+
+  .film-strip {
+    height: 46px;
+  }
+
+  .film-strip::after {
+    top: 16px;
+    bottom: 16px;
+  }
+
+  .backdrop-note {
+    right: 0;
+    bottom: 10px;
+    max-width: 92%;
+    font-size: 9.5px;
+  }
+
+  .profile-head > .backdrop-note {
+    right: 20px;
+    bottom: 12px;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .section-bar {
+    margin-bottom: 24px;
+  }
+
+  :is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section .section-bar h2 {
+    font-size: 28px !important;
+  }
+}
+/* Small film credit note in the bottom-right of image-backed chapters */
+.backdrop-note {
+  position: absolute;
+  right: 0;
+  bottom: 14px;
+  z-index: 2;
+  max-width: min(70ch, 80%);
+  margin: 0;
+  overflow: hidden;
+  color: rgba(244, 239, 255, 0.62);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-align: right;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.profile-head > .backdrop-note {
+  right: clamp(28px, 4vw, 56px);
+  bottom: 14px;
+}
+
+
+/* Landing headline in the masthead serif, sentence case, no poster shout */
+.page h1 {
+  max-width: 620px;
+  color: var(--fs-text);
+  font-family: var(--logo) !important;
+  font-size: clamp(38px, 4.3vw, 60px) !important;
+  font-style: normal;
+  font-weight: 600 !important;
+  font-optical-sizing: auto;
+  font-variation-settings: 'SOFT' 70, 'WONK' 1, 'opsz' 60;
+  line-height: 1.04;
+  letter-spacing: -0.03em !important;
+  text-transform: none !important;
+  text-wrap: balance;
+}
+
+.page .lede {
+  margin-top: 18px;
+  max-width: 50ch;
+}
+
+/* Artistic masthead wordmark: Fraunces with an orange full stop */
+.brand-name,
+.wordmark,
+.loading-brand {
+  font-family: var(--logo) !important;
+  font-style: normal;
+  font-weight: 600 !important;
+  font-optical-sizing: auto;
+  font-variation-settings: 'SOFT' 80, 'WONK' 1, 'opsz' 48;
+  letter-spacing: -0.025em !important;
+  line-height: 1;
+  text-transform: none !important;
+}
+
+.brand-name,
+.wordmark {
+  gap: 0;
+  font-size: 29px;
+}
+
+.loading-brand {
+  margin-bottom: 28px;
+  font-size: 38px;
+}
+
+.brand-name::after,
+.wordmark::after,
+.loading-brand::after {
+  content: '.';
+  margin-left: 0.02em;
+  color: var(--fs-accent);
+}
+
+@media (max-width: 760px) {
+  .brand-name,
+  .wordmark {
+    font-size: 25px;
+  }
+}
+
+@media (max-width: 620px) {
+  .loading-brand {
+    font-size: 31px;
+  }
+}
+
+/* ---- r59: ratings panel balance + world tab cleanup ---- */
+@media (min-width: 1121px) {
+  #main[data-mode="ratings"] .ratings-layout .live-films .film-list {
+    max-height: 348px;
+  }
+}
+
+#main[data-mode="world"] > .view-head {
+  margin-bottom: 10px;
+}
+
+#main[data-mode="world"] > .stats-section[aria-labelledby="stats-world"] {
+  margin-top: 20px;
+}
+
+#main[data-mode="world"] > .stats-section.world-unwatched {
+  margin-top: 56px;
+}

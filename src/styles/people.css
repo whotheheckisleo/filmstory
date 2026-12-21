@@ -1,0 +1,357 @@
+/* Clean top-films row + person preview sections. */
+
+.stats-section[aria-labelledby="stats-top-films"] .film-grid.is-posters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  overflow: visible;
+  padding: 0;
+}
+
+.stats-section[aria-labelledby="stats-top-films"] .film-tile {
+  flex: none;
+  scroll-snap-align: unset;
+}
+
+.stats-section[aria-labelledby="stats-top-films"] .film-tile:nth-child(n + 5) {
+  display: block;
+}
+
+.person-section .section-bar {
+  margin-bottom: 20px;
+}
+
+.person-layout {
+  display: grid;
+  gap: 32px;
+  align-items: start;
+}
+
+.person-layout--right {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.person-layout--left {
+  grid-template-columns: 340px minmax(0, 1fr);
+}
+
+.person-block {
+  min-width: 0;
+}
+
+.person-block .rank-list {
+  border-top: 0;
+}
+
+.person-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 0;
+  margin-bottom: 0;
+  border: 0;
+  border-bottom: 1px solid var(--fs-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fs-text);
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.person-list {
+  border-top: 1px solid var(--fs-line);
+}
+
+.person-row:hover {
+  background: transparent;
+}
+
+.person-row.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.person-row:hover .rank-name,
+.person-row.is-active .rank-name {
+  color: var(--fs-accent);
+}
+
+.person-row.is-active .rank-count {
+  color: var(--fs-text);
+}
+
+.person-row .rank-name {
+  overflow: hidden;
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fs-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-row .rank-count {
+  color: var(--fs-text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.person-row .rank-avg {
+  color: var(--fs-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.person-preview {
+  position: sticky;
+  top: 96px;
+  min-height: 300px;
+  padding: 20px;
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background: var(--fs-bg-2);
+}
+
+.person-preview-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.person-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 104px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--fs-raised);
+  color: var(--fs-muted);
+  font-family: var(--display);
+  font-size: 34px;
+  text-transform: uppercase;
+}
+
+.person-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.person-role {
+  margin: 0 0 4px;
+  color: var(--fs-accent);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.person-details h3 {
+  margin: 0;
+  color: var(--fs-text);
+  font-family: var(--sans);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.person-meta {
+  margin: 5px 0 12px;
+  color: var(--fs-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.person-films {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.person-film {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fs-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.person-film img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--fs-raised);
+  box-shadow: 0 0 0 1px rgba(242, 244, 248, 0.12);
+}
+
+.person-film span {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--fs-muted);
+  font-size: 10px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-film:hover img {
+  box-shadow: 0 0 0 2px var(--fs-accent);
+}
+
+.person-empty {
+  color: var(--fs-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1120px) {
+  .person-layout--right,
+  .person-layout--left {
+    grid-template-columns: 1fr;
+  }
+
+  .person-preview {
+    position: static;
+  }
+
+  .person-layout--left .person-preview {
+    order: 2;
+  }
+
+  .person-layout--left .person-block {
+    order: 1;
+  }
+
+  .person-photo {
+    width: 92px;
+  }
+}
+
+@media (max-width: 760px) {
+  .stats-section[aria-labelledby="stats-top-films"] .film-grid.is-posters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 14px;
+  }
+
+  .person-preview {
+    padding: 16px;
+    border-radius: 10px;
+  }
+
+  .person-photo {
+    width: 82px;
+  }
+
+  .person-details h3 {
+    font-size: 17px;
+  }
+}
+
+/* Scope tabs instead of the top-right select */
+#scopeControl,
+.scope-control {
+  display: none !important;
+}
+
+.scope-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  margin: 0 0 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--fs-line);
+}
+
+.scope-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--fs-line);
+  border-radius: 10px;
+  background: var(--fs-bg-2);
+}
+
+.scope-tab,
+.year-tab {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fs-muted);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.scope-tab:hover,
+.year-tab:hover {
+  color: var(--fs-text);
+}
+
+.scope-tab.is-on,
+.year-tab.is-on {
+  background: var(--fs-raised);
+  color: var(--fs-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.year-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tab-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--fs-line-2);
+}
+
+@media (max-width: 760px) {
+  .scope-tab-row {
+    gap: 12px;
+    margin-bottom: 22px;
+    padding-bottom: 14px;
+  }
+
+  .year-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+  }
+
+  .year-tab {
+    flex: none;
+    padding: 8px 12px;
+  }
+}
+
+#liveFilms,
+.stats-live {
+  scroll-margin-top: 92px;
+}

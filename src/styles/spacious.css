@@ -1,0 +1,497 @@
+/* Spacious cinema layout: larger art, fewer frames, room to breathe. */
+
+.header-inner,
+.app-main {
+  width: min(100% - 48px, 1220px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.header-inner {
+  min-height: 72px;
+  gap: 30px;
+}
+
+.main-nav {
+  gap: 28px;
+}
+
+.nav-tab {
+  font-size: 15px;
+  min-height: 44px;
+}
+
+.app-main {
+  padding-top: 38px;
+  padding-bottom: 96px;
+}
+
+/* Hero profile frame with cinematic backdrop */
+.profile-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 48px;
+  align-items: end;
+  min-height: 360px;
+  margin: 0 0 42px;
+  padding: clamp(32px, 4.5vw, 56px);
+  border: 1px solid var(--fs-line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--fs-bg-2);
+}
+
+.profile-head::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--hero-bg, none);
+  background-size: cover;
+  background-position: center;
+  opacity: 0.4;
+  filter: saturate(0.8) brightness(0.7);
+  transform: scale(1.03);
+}
+
+.profile-head::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 7, 11, 0.64);
+}
+
+.profile-main,
+.profile-favourites {
+  position: relative;
+  z-index: 1;
+}
+
+.profile-kicker {
+  margin-bottom: 16px;
+  color: var(--fs-text);
+  opacity: 0.62;
+  font-size: 11px;
+}
+
+.profile-head h1 {
+  font-size: clamp(52px, 6.4vw, 92px);
+  line-height: 0.88;
+}
+
+.profile-bio {
+  margin-top: 20px;
+  max-width: 46ch;
+  color: var(--fs-text);
+  opacity: 0.86;
+  font-size: 16px;
+}
+
+.profile-head .view-sub {
+  margin-top: 14px;
+  color: var(--fs-secondary);
+}
+
+.profile-actions {
+  margin-top: 24px;
+}
+
+.recap-button {
+  min-height: 42px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.profile-favourites {
+  gap: 12px;
+}
+
+.fav-poster {
+  width: 104px;
+  border-radius: 8px;
+}
+
+/* Section rhythm */
+.stats-section {
+  margin-top: 76px;
+}
+
+.stats-section .section-bar {
+  border-top: 0;
+  padding-top: 0;
+  margin-bottom: 28px;
+}
+
+.stats-section .section-bar h2,
+.section-bar h2 {
+  font-family: var(--sans) !important;
+  font-size: 24px !important;
+  font-weight: 600 !important;
+  line-height: 1.15;
+  text-transform: none !important;
+  letter-spacing: -0.015em !important;
+}
+
+.film-history h2,
+.diary-head h2,
+.live-head h2,
+.ym-year,
+.month-name {
+  font-family: var(--sans) !important;
+  font-size: 19px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+}
+
+.block-meta {
+  font-size: 12px;
+}
+
+/* Figures: one full-width strip */
+.stat-figures {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  max-width: none;
+  margin: 6px 0 0;
+  padding: 0;
+  border-top: 2px solid var(--fs-text);
+  border-bottom: 1px solid var(--fs-line);
+}
+
+.stat-figure {
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 20px 18px;
+  border: 0;
+  border-left: 1px solid var(--fs-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.stat-figure:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.stat-figure strong,
+.stat-figure:first-child strong {
+  font-size: clamp(32px, 3.2vw, 44px);
+  line-height: 0.95;
+}
+
+.stat-figure:first-child strong {
+  font-size: clamp(36px, 3.6vw, 50px);
+}
+
+.stat-figure span {
+  font-size: 12.5px;
+  color: var(--fs-muted);
+}
+
+/* Top films as a horizontal poster shelf */
+.stats-section[aria-labelledby="stats-top-films"] .film-grid.is-posters {
+  display: flex;
+  gap: 22px;
+  overflow-x: auto;
+  padding: 0 0 14px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fs-line-2) transparent;
+}
+
+.stats-section[aria-labelledby="stats-top-films"] .film-tile {
+  flex: 0 0 clamp(148px, 15.5vw, 192px);
+  scroll-snap-align: start;
+}
+
+.stats-section[aria-labelledby="stats-top-films"] .film-tile:nth-child(10) {
+  display: block;
+}
+
+.stats-section[aria-labelledby="stats-top-films"] .tile-info {
+  margin-top: 10px;
+}
+
+.tile-title {
+  font-size: 14px;
+}
+
+.tile-meta {
+  font-size: 11px;
+}
+
+/* Milestones as calm cards */
+.milestone-grid {
+  gap: 20px;
+}
+
+.milestone {
+  gap: 8px;
+  padding: 22px;
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background: var(--fs-bg-2);
+}
+
+.milestone-label {
+  font-size: 11px;
+}
+
+.milestone-value {
+  font-size: 30px;
+}
+
+.milestone-poster {
+  width: 48px;
+  height: 72px;
+}
+
+.milestone-title {
+  font-size: 14px;
+}
+
+.milestone-detail {
+  font-size: 11px;
+}
+
+/* Ranked lists with room */
+.stats-columns {
+  gap: 34px 56px;
+}
+
+.stats-block h3 {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.stats-block .rank-row {
+  min-height: 48px;
+  padding: 12px 0;
+}
+
+.stats-block .rank-name,
+.stats-block .rank-count {
+  font-size: 14px;
+}
+
+.stats-block .rank-avg {
+  font-size: 11px;
+}
+
+.rank-toggle button {
+  min-height: 36px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+/* Breakdown */
+.stats-breakdown-grid {
+  gap: 40px 64px;
+}
+
+.stat-filters {
+  gap: 12px 24px;
+  margin-top: 12px;
+}
+
+.stat-filter {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.stats-live {
+  margin-top: 28px;
+  padding: 28px;
+  border-radius: 12px;
+}
+
+/* Highs and lows as larger cards */
+.highlow-grid {
+  gap: 20px;
+}
+
+.highlow-item {
+  gap: 14px;
+  min-height: 112px;
+  padding: 18px;
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background: var(--fs-bg-2);
+}
+
+.highlow-poster {
+  width: 58px;
+  height: 87px;
+}
+
+.highlow-title {
+  font-size: 14px;
+}
+
+.highlow-label,
+.highlow-detail {
+  font-size: 11px;
+}
+
+/* Poster wall: larger plates, less crammed */
+.film-grid.is-posters,
+.stats-posters {
+  grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+  gap: 30px 20px;
+}
+
+.films-toolbar {
+  padding: 16px 0;
+  margin-bottom: 32px;
+}
+
+.films-toolbar select {
+  height: 38px;
+  padding: 0 30px 0 12px;
+  font-size: 14px;
+}
+
+.layout-toggle button {
+  min-height: 36px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+/* Calendar, ratings and records */
+.calendar-layout,
+.ratings-layout {
+  gap: 32px;
+}
+
+.calendar-main,
+.diary-panel,
+.matrix-section,
+.ratings-layout .live-films {
+  padding: 28px;
+  border-radius: 12px;
+}
+
+.month-grid {
+  gap: 28px 28px;
+}
+
+.diary-panel {
+  top: 88px;
+}
+
+.entry-row {
+  padding: 14px 0;
+}
+
+.record-head {
+  margin-bottom: 28px;
+}
+
+.film-record {
+  gap: 40px;
+}
+
+.record-aside .context-block {
+  padding: 20px;
+  border-radius: 12px;
+}
+
+/* Header breathing room on mobile */
+@media (max-width: 760px) {
+  .header-inner,
+  .app-main {
+    width: calc(100% - 28px);
+  }
+
+  .header-inner {
+    padding: 14px 0;
+    gap: 16px;
+  }
+
+  .app-main {
+    padding-top: 24px;
+    padding-bottom: 64px;
+  }
+
+  .main-nav {
+    gap: 20px;
+  }
+
+  .profile-head {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    gap: 24px;
+    padding: 26px 20px;
+    border-radius: 12px;
+    margin-bottom: 32px;
+  }
+
+  .profile-head h1 {
+    font-size: clamp(42px, 13vw, 64px);
+  }
+
+  .fav-poster {
+    width: 72px;
+  }
+
+  .stats-section {
+    margin-top: 52px;
+  }
+
+  .stat-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  .stat-figure,
+  .stat-figure:first-child {
+    padding: 14px 14px 14px 0;
+    border-left: 0;
+  }
+
+  .stat-figure:nth-child(even) {
+    padding-left: 16px;
+    border-left: 1px solid var(--fs-line);
+  }
+
+  .stat-figure:nth-child(n + 3) {
+    border-top: 1px solid var(--fs-line);
+  }
+
+  .stat-figure strong,
+  .stat-figure:first-child strong {
+    font-size: 36px;
+  }
+
+  .stats-section[aria-labelledby="stats-top-films"] .film-tile {
+    flex-basis: 142px;
+  }
+
+  .milestone-grid,
+  .highlow-grid,
+  .stats-columns {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .highlow-item {
+    min-height: 96px;
+    padding: 14px;
+  }
+
+  .film-grid.is-posters,
+  .stats-posters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 14px;
+  }
+
+  .calendar-main,
+  .diary-panel,
+  .matrix-section,
+  .ratings-layout .live-films {
+    padding: 18px;
+  }
+}

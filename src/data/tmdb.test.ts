@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import {
+  alternativeTitleMatches,
+  buildTmdbMetadata,
+  buildTmdbMetadataFromTv,
+  matchTmdbFilm,
+  matchTmdbTv,
+  posterUrl,
+  type TmdbMovieDetails,
+  type TmdbSearchResult,
+} from './tmdb';
+
+const baseResult = (overrides: Partial<TmdbSearchResult> = {}): TmdbSearchResult => ({
+  id: 1,
+  title: 'Parasite',
+  original_title: '기생충',
+  release_date: '2019-05-30',
+  poster_path: '/parasite.jpg',
+  popularity: 50,
+  original_language: 'ko',
+  ...overrides,
+});
+
+describe('matchTmdbFilm', () => {
+  it('accepts an exact title and year match over unrelated results', () => {
+    const match = matchTmdbFilm(
+      { title: 'Parasite', year: 2019 },
+      [baseResult({ id: 9, title: 'Unrelated', release_date: '2019-01-01' }), baseResult()],
+    );
+    expect(match?.id).toBe(1);
+  });
+
+  it('accepts a one-year release difference but rejects a large gap', () => {
+    expect(
+      matchTmdbFilm({ title: 'Parasite', year: 2019 }, [baseResult({ release_date: '2020-02-01' })])
+        ?.id,
+    ).toBe(1);
+    expect(
+      matchTmdbFilm({ title: 'Parasite', year: 2019 }, [baseResult({ release_date: '1990-02-01' })]),
+    ).toBeNull();
+  });
+
+  it('prefers the popular release with artwork over an obscure same-title same-year entry', () => {
+    const match = matchTmdbFilm(
+      { title: 'Obsession', year: 2025 },
+      [
+        baseResult({
+          id: 1436161,
+          title: 'Obsession',
+          original_title: 'Obsession',
+          release_date: '2025-03-28',
+          poster_path: null,
+          popularity: 1.1,
+          vote_count: 1,
+        }),
+        baseResult({
+          id: 1339713,
+          title: 'Obsession',
+          original_title: 'Obsession',
+          release_date: '2026-05-13',
+          poster_path: '/obsession.jpg',
+          popularity: 54.8,
+          vote_count: 7067,
+        }),
+      ],
+    );
+    expect(match?.id).toBe(1339713);
+  });
+
+  it('prefers the feature film over a same-title one-vote short from the same year', () => {
+    const match = matchTmdbFilm(
+      { title: 'Matchbox', year: 2002 },
+      [
+        baseResult({
+          id: 946940,
+          title: 'Matchbox',
+          original_title: 'Matchbox',
+          release_date: '2002-02-24',
+          poster_path: '/short.jpg',
+          popularity: 0.13,
+          vote_count: 1,
+        }),
+        baseResult({
+          id: 47106,
+          title: 'Matchbox',
+          original_title: 'Σπιρτόκουτο',
+          release_date: '2003-03-14',
+          poster_path: '/greek.jpg',
+          popularity: 0.41,
+          vote_count: 44,
+        }),
+      ],
+    );
+    expect(match?.id).toBe(47106);
+  });
+
+  it('matches common spelling variants', () => {
+    expect(
+      matchTmdbFilm(
+        { title: 'Three Colours: Blue', year: 1993 },
+        [baseResult({ title: 'Three Colors: Blue', release_date: '1993-09-08' })],
+      )?.id,
+    ).toBe(1);
+  });
+
+  it('uses original_title and rejects fuzzy-only matches', () => {
+    expect(
+      matchTmdbFilm(
+        { title: 'Parasite', year: 2019 },
+        [baseResult({ title: 'Parasite: The Remake', release_date: '2019-01-01' })],
+      ),
+    ).toBeNull();
+    expect(
+      matchTmdbFilm(
+        { title: '기생충', year: 2019 },
+        [baseResult({ title: 'Some English Title', release_date: '2019-05-30' })],
+      )?.id,
+    ).toBe(1);
+  });
+});
+
+describe('fallback matching', () => {
+  it('recognises an alternative title such as Nausicaä of the Valley of the Wind', () => {
+    expect(
+      alternativeTitleMatches('Nausicaä of the Valley of the Wind', [
+        { title: 'Warriors of the Wind' },
+        { title: 'Nausicaä of the Valley of the Wind' },
+      ]),
+    ).toBe(true);
+    expect(alternativeTitleMatches('Nausicaä of the Valley of the Wind', [{ title: 'Kaze no Tani' }])).toBe(false);
+  });
+
+  it('matches a TV entry and maps its poster and credits', () => {
+    const match = matchTmdbTv(
+      { title: 'jeen-yuhs: A Kanye Trilogy', year: 2022 },
+      [
+        {
+          id: 155094,
+          name: 'jeen-yuhs: A Kanye Trilogy',
+          first_air_date: '2022-02-16',
+          poster_path: '/jeen.jpg',
+          vote_count: 25,
+        },
+      ],
+    );
+    expect(match?.id).toBe(155094);
+    const metadata = buildTmdbMetadataFromTv(match!, {
+      id: 155094,
+      name: 'jeen-yuhs: A Kanye Trilogy',
+      first_air_date: '2022-02-16',
+      poster_path: '/jeen.jpg',
+      genres: [{ id: 99, name: 'Documentary' }],
+      production_countries: [{ name: 'United States' }],
+      spoken_languages: [{ english_name: 'English' }],
+      created_by: [{ name: 'Coodie Simmons' }, { name: 'Chike Ozah' }],
+      credits: { cast: [{ name: 'Kanye West', order: 0 }], crew: [] },
+    });
+    expect(metadata).toMatchObject({
+      title: 'jeen-yuhs: A Kanye Trilogy',
+      posterPath: '/jeen.jpg',
+      directors: ['Coodie Simmons', 'Chike Ozah'],
+      genres: ['Documentary'],
+      countries: ['United States'],
+      languages: ['English'],
+      matchVersion: 5,
+    });
+  });
+});
+
+describe('buildTmdbMetadata', () => {
+  it('maps credits, places and artwork into the stored shape', () => {
+    const details: TmdbMovieDetails = {
+      id: 1,
+      title: 'Parasite',
+      release_date: '2019-05-30',
+      poster_path: '/parasite.jpg',
+      runtime: 133,
+      genres: [
+        { id: 1, name: 'Thriller' },
+        { id: 2, name: 'Drama' },
+      ],
+      production_countries: [{ name: 'South Korea' }, { name: 'South Korea' }],
+      production_companies: [{ name: 'Barunson E&A' }],
+      spoken_languages: [{ english_name: 'Korean', name: '한국어' }],
+      original_language: 'ko',
+      popularity: 55,
+      vote_average: 8.5,
+      vote_count: 18000,
+      credits: {
+        crew: [
+          { name: 'Bong Joon-ho', job: 'Director' },
+          { name: 'Someone Else', job: 'Writer' },
+          { name: 'Composer Name', job: 'Original Music Composer' },
+          { name: 'DP Name', job: 'Director of Photography' },
+        ],
+        cast: [
+          { name: 'Song Kang-ho', order: 0 },
+          { name: 'Choi Woo-shik', order: 1 },
+        ],
+      },
+    };
+
+    const metadata = buildTmdbMetadata(baseResult(), details);
+    expect(metadata).toMatchObject({
+      tmdbId: 1,
+      title: 'Parasite',
+      runtime: 133,
+      genres: ['Thriller', 'Drama'],
+      directors: ['Bong Joon-ho'],
+      writers: ['Someone Else'],
+      composers: ['Composer Name'],
+      cinematographers: ['DP Name'],
+      studios: ['Barunson E&A'],
+      cast: ['Song Kang-ho', 'Choi Woo-shik'],
+      countries: ['South Korea'],
+      languages: ['Korean'],
+      posterPath: '/parasite.jpg',
+    });
+    expect(posterUrl(metadata.posterPath)).toBe('https://image.tmdb.org/t/p/w342/parasite.jpg');
+    expect(posterUrl(null)).toBeNull();
+  });
+});

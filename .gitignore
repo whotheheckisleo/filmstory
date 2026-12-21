@@ -1,0 +1,30 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+test-results/
+playwright-report/
+
+# Private Letterboxd exports and extracted copies
+letterboxd-*.zip
+/fixtures/private/
+*.local.csv
+
+# Local secrets and worker state
+.env
+.env.local
+.env.*.local
+.dev.vars
+.wrangler/
+
+# Local agent tooling and session artifacts
+.agents/
+.claude/
+.codex/
+.opencode/
+.impeccable/
+.playwright/
+.playwright-cli/
+.taste-skill/
+skills-lock.json

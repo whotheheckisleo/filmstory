@@ -1,0 +1,251 @@
+/* Landing page additions, export guide and full-screen loading state. */
+
+.how-row {
+  margin-top: 14px;
+}
+
+.how-row .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+/* Export guide modal */
+.landing-modal {
+  width: min(100%, 560px);
+  max-height: min(88vh, 820px);
+  overflow-y: auto;
+  padding: 28px;
+  border: 1px solid var(--fs-line-2);
+  border-radius: 2px;
+  background: var(--fs-bg-2);
+}
+
+.landing-modal .import-head h2 {
+  font-family: var(--sans) !important;
+  font-size: 23px;
+  font-weight: 600 !important;
+  line-height: 1.15;
+  letter-spacing: -0.025em !important;
+  text-transform: none !important;
+}
+
+.landing-modal .import-close {
+  border-radius: 2px;
+}
+
+.guide-steps {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--fs-line);
+}
+
+.guide-steps li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--fs-line);
+}
+
+.guide-num {
+  padding-top: 1px;
+  color: var(--fs-accent);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.guide-steps strong {
+  display: block;
+  color: var(--fs-text);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.guide-steps p {
+  margin: 4px 0 0;
+  color: var(--fs-secondary);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.guide-steps code {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--fs-raised);
+  color: var(--fs-text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.guide-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.landing-modal .primary-button {
+  border-color: var(--fs-accent);
+  background: var(--fs-accent);
+  color: var(--fs-bg);
+}
+
+.landing-modal .primary-button:hover {
+  border-color: var(--fs-text);
+  background: var(--fs-text);
+  color: var(--fs-bg);
+}
+
+/* Full-screen loading state */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  overflow: hidden;
+  background: var(--fs-bg);
+  color: var(--fs-text);
+}
+
+.loading-inner {
+  width: min(100%, 520px);
+}
+
+.loading-brand {
+  margin: 0 0 30px;
+  color: var(--fs-text);
+  font-family: var(--display);
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.012em;
+  text-transform: uppercase;
+}
+
+.loading-label {
+  margin: 0;
+  color: var(--fs-accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.loading-detail {
+  min-height: 1.08em;
+  margin: 10px 0 26px;
+  overflow: hidden;
+  color: var(--fs-text);
+  font-family: var(--display);
+  font-size: clamp(26px, 3.4vw, 40px);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: 0.012em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.loading-track {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: var(--fs-raised);
+}
+
+.loading-track i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--fs-accent);
+}
+
+.loading-track:not(.is-determinate) i {
+  width: 34%;
+  animation: loading-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.loading-track.is-determinate i {
+  transition: width 260ms linear;
+}
+
+@keyframes loading-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.loading-screen.is-message .loading-label {
+  color: var(--fs-text);
+  font-family: var(--sans);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.loading-screen.is-message .loading-detail {
+  min-height: 18px;
+  margin: 8px 0 0;
+  overflow: visible;
+  color: var(--fs-accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  text-overflow: clip;
+  text-transform: none;
+  white-space: normal;
+}
+
+.loading-screen.is-message .loading-track {
+  display: none;
+}
+
+.loading-action {
+  margin-top: 20px;
+}
+
+@media (max-width: 620px) {
+  .landing-modal {
+    padding: 22px 20px;
+  }
+
+  .landing-modal .import-head h2 {
+    font-size: 21px;
+  }
+
+  .guide-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .guide-actions .primary-button,
+  .guide-actions .secondary-button {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .loading-brand {
+    font-size: 28px;
+  }
+
+  .loading-detail {
+    font-size: 26px;
+  }
+}

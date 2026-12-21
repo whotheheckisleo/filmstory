@@ -838,3 +838,209 @@ a:focus-visible,
 #main[data-mode="world"] > .stats-section.world-unwatched {
   margin-top: 56px;
 }
+
+
+/* Half-star glyph: left half of a filled star over an empty star */
+.star-half {
+  position: relative;
+  display: inline-block;
+  line-height: 1;
+}
+
+.star-half .star-on {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Phone ratings: wrapping year chips + rating bars (scales to any number of years) */
+.ratings-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.rating-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rating-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid var(--fs-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--fs-secondary);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.rating-chip:hover {
+  border-color: var(--fs-line-2);
+  color: var(--fs-text);
+}
+
+.rating-chip.is-selected {
+  border-color: var(--fs-accent);
+  background: var(--fs-accent);
+  color: #121124;
+  font-weight: 600;
+}
+
+.rating-values {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--fs-line);
+}
+
+.rating-value-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 2px 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--fs-line);
+  background: transparent;
+  color: var(--fs-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rating-value-row .rv-label {
+  color: var(--fs-secondary);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rating-value-row .rv-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  background: rgba(244, 239, 255, 0.07);
+}
+
+.rating-value-row .rv-bar i {
+  display: block;
+  height: 100%;
+  background: var(--fs-accent);
+  opacity: 0.72;
+}
+
+.rating-value-row .rv-count {
+  color: var(--fs-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-align: right;
+}
+
+.rating-value-row:hover:not(:disabled) .rv-label {
+  color: var(--fs-text);
+}
+
+.rating-value-row.is-selected .rv-label,
+.rating-value-row.is-selected .rv-count {
+  color: var(--fs-accent);
+}
+
+.rating-value-row.is-selected .rv-bar i {
+  opacity: 1;
+}
+
+.rating-value-row.is-disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Phone calendar: single month with prev/next controls */
+.calendar-single .month-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.month-head--single {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fs-line);
+}
+
+.cal-month-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  text-align: center;
+}
+
+.cal-month-title .month-name {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.cal-month-title .month-count {
+  color: var(--fs-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.cal-month-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--fs-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--fs-text);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.cal-month-step:hover:not(:disabled),
+.cal-month-step:focus-visible:not(:disabled) {
+  border-color: var(--fs-accent);
+  color: var(--fs-accent);
+}
+
+.cal-month-step:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* World map: keep the panel and focus card readable over chapter backdrops */
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-world"] .world-map-wrap {
+  background: rgba(10, 9, 24, 0.92);
+}
+
+:is(#main[data-mode="all"], #main[data-mode="year"]) > .stats-section[aria-labelledby="stats-world"] .world-focus {
+  background: rgba(10, 9, 24, 0.88);
+}

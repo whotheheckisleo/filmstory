@@ -31,7 +31,7 @@ export function startNocturneApp(D) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const norm = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const round2 = (n) => Math.round(n * 100) / 100;
-  const ratingWord = (v) => (v == null ? '—' : v === 0.5 ? '½' : Number.isInteger(v) ? String(v) : `${Math.floor(v)}½`);
+  const ratingWord = (v) => (v == null ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(1));
   const fmtAvg = (n) => (n == null ? '—' : n.toFixed(2));
   const ratingKey = (r) => (r == null ? 'unrated' : String(r));
   const firstYearKey = (f) => (f.dated && f.firstWatched ? f.firstWatched.slice(0, 4) : 'nodate');
@@ -51,7 +51,10 @@ export function startNocturneApp(D) {
     if (rating == null) return '';
     const full = Math.floor(rating);
     const half = rating - full >= 0.5;
-    return '★'.repeat(full) + (half ? '½' : '') + '☆'.repeat(5 - full - (half ? 1 : 0));
+    const empty = 5 - full - (half ? 1 : 0);
+    return '★'.repeat(full)
+      + (half ? '<span class="star-half"><span class="star-off">☆</span><span class="star-on">★</span></span>' : '')
+      + '☆'.repeat(empty);
   }
   function fmtDate(iso) {
     const [y, m, d] = iso.split('-').map(Number);
@@ -84,6 +87,7 @@ export function startNocturneApp(D) {
   let topDrag = null;
   let topDragMoved = false;
   let topTouchActive = false;
+  let lastPointerType = 'mouse';
   let topFlowPos = 0;
   let topFlowApplied = 0;
   let topFlowLast = 0;
@@ -118,7 +122,7 @@ export function startNocturneApp(D) {
   const state = {
     mode: 'all', scope: 'all', view: 'overview', record: null, section: null,
     groupBy: 'rating', sortBy: 'rating', filmLayout: HAS_POSTERS ? 'wall' : 'index',
-    selectedDate: null, focusMonth: null,
+    selectedDate: null, focusMonth: null, calMonth: null,
     slice: null, compare: false, statsRanks: { discover: 'watched', directors: 'watched', actors: 'watched', cast: 'watched', crew: 'watched' },
     selection: { row: null, col: null },
     filmListExpanded: false, dirExpanded: false, expandedGroups: new Set(),
@@ -174,21 +178,26 @@ export function startNocturneApp(D) {
   const scopeLabel = (scope = state.scope) => (scope === 'all' ? 'All time' : String(scope));
   const currentScope = () => D.getScope(state.scope);
   const isCompact = () => window.matchMedia('(max-width: 1120px)').matches;
+  const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
 
   function snapshot() {
     return {
       mode: state.mode, scope: state.scope, view: state.view,
       record: state.record ? { ...state.record } : null,
-      selectedDate: state.selectedDate, focusMonth: state.focusMonth,
+      selectedDate: state.selectedDate, focusMonth: state.focusMonth, calMonth: state.calMonth,
       slice: state.slice ? { ...state.slice } : null, compare: state.compare, statsRanks: { ...state.statsRanks },
       selection: { ...state.selection },
       filmListExpanded: state.filmListExpanded, dirExpanded: state.dirExpanded,
       filmLayout: state.filmLayout,
       expandedGroups: [...state.expandedGroups],
+      section: state.section,
+      scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
     };
   }
   function restore(snap) {
     Object.assign(state, snap);
+    delete state.scrollY;
+    state.section = snap.section || null;
     state.record = snap.record ? { ...snap.record } : null;
     state.slice = snap.slice ? { ...snap.slice } : null;
     state.selection = { ...snap.selection };
@@ -245,6 +254,7 @@ export function startNocturneApp(D) {
   function clearTransient() {
     state.selectedDate = null;
     state.focusMonth = null;
+    state.calMonth = null;
     state.slice = null;
     state.filmListExpanded = false;
     state.dirExpanded = false;
@@ -505,28 +515,50 @@ export function startNocturneApp(D) {
       <span class="legend-item"><i class="legend-swatch ls-0"></i>None</span>
     </div>`;
   }
+  function monthCardHtml(scope, m, opts = {}) {
+    const name = D.months[m - 1];
+    const daysInMonth = new Date(scope.year, m, 0).getDate();
+    const firstDow = (new Date(scope.year, m - 1, 1).getDay() + 6) % 7;
+    const monthEntries = scope.entries.filter((e) => Number(e.date.slice(5, 7)) === m);
+    const countLabel = `${monthEntries.length} entr${monthEntries.length === 1 ? 'y' : 'ies'}`;
+    let cells = '';
+    for (let i = 0; i < firstDow; i += 1) cells += '<span class="cal-day is-blank" aria-hidden="true"></span>';
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const iso = D.helpers.iso(scope.year, m, d);
+      const count = scope.days.get(iso) || 0;
+      if (!count) { cells += `<span class="cal-day is-empty" aria-hidden="true">${d}</span>`; continue; }
+      const selected = state.selectedDate === iso ? ' is-selected' : '';
+      cells += `<button type="button" class="cal-day has-entry level-${levelFor(count)}${selected}" data-action="select-day" data-date="${iso}" title="${esc(fmtDateLong(iso))} - ${count} diary entr${count === 1 ? 'y' : 'ies'}" aria-label="${esc(fmtDateLong(iso))}, ${count} diary entr${count === 1 ? 'y' : 'ies'}" aria-pressed="${state.selectedDate === iso}">${d}</button>`;
+    }
+    const head = opts.single
+      ? `<div class="month-head month-head--single">
+          <button type="button" class="cal-month-step" data-action="calendar-month" data-step="-1" aria-label="Previous month"${m === 1 ? ' disabled' : ''}>&#8592;</button>
+          <div class="cal-month-title"><span class="month-name">${name}</span><span class="month-count">${countLabel}</span></div>
+          <button type="button" class="cal-month-step" data-action="calendar-month" data-step="1" aria-label="Next month"${m === 12 ? ' disabled' : ''}>&#8594;</button>
+        </div>`
+      : `<div class="month-head"><button type="button" class="month-name${state.focusMonth === m ? ' is-focused' : ''}" data-action="focus-month" data-month="${m}" title="Show ${name} entries in the diary panel">${name}</button><span class="month-count">${countLabel}</span></div>`;
+    return `<div class="month-card${opts.single ? ' month-card--single' : ''}">
+      ${head}
+      <div class="month-weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+      <div class="month-days">${cells}</div>
+    </div>`;
+  }
   function yearCalendarHtml(scope) {
-    const months = D.months.map((name, idx) => {
-      const m = idx + 1;
-      const daysInMonth = new Date(scope.year, m, 0).getDate();
-      const firstDow = (new Date(scope.year, m - 1, 1).getDay() + 6) % 7;
-      const monthEntries = scope.entries.filter((e) => Number(e.date.slice(5, 7)) === m);
-      let cells = '';
-      for (let i = 0; i < firstDow; i += 1) cells += '<span class="cal-day is-blank" aria-hidden="true"></span>';
-      for (let d = 1; d <= daysInMonth; d += 1) {
-        const iso = D.helpers.iso(scope.year, m, d);
-        const count = scope.days.get(iso) || 0;
-        if (!count) { cells += `<span class="cal-day is-empty" aria-hidden="true">${d}</span>`; continue; }
-        const selected = state.selectedDate === iso ? ' is-selected' : '';
-        cells += `<button type="button" class="cal-day has-entry level-${levelFor(count)}${selected}" data-action="select-day" data-date="${iso}" title="${esc(fmtDateLong(iso))} — ${count} diary entr${count === 1 ? 'y' : 'ies'}" aria-label="${esc(fmtDateLong(iso))}, ${count} diary entr${count === 1 ? 'y' : 'ies'}" aria-pressed="${state.selectedDate === iso}">${d}</button>`;
-      }
-      return `<div class="month-card">
-        <div class="month-head"><button type="button" class="month-name${state.focusMonth === m ? ' is-focused' : ''}" data-action="focus-month" data-month="${m}" title="Show ${name} entries in the diary panel">${name}</button><span class="month-count">${monthEntries.length} entr${monthEntries.length === 1 ? 'y' : 'ies'}</span></div>
-        <div class="month-weekdays" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
-        <div class="month-days">${cells}</div>
-      </div>`;
-    }).join('');
-    return `<div class="month-grid">${months}</div>`;
+    return `<div class="month-grid">${D.months.map((_, idx) => monthCardHtml(scope, idx + 1)).join('')}</div>`;
+  }
+  function defaultCalendarMonth(scope) {
+    const counts = new Map();
+    for (const entry of scope.entries) {
+      const m = Number(entry.date.slice(5, 7));
+      counts.set(m, (counts.get(m) || 0) + 1);
+    }
+    let bestMonth = 1;
+    let bestCount = -1;
+    for (let m = 1; m <= 12; m += 1) {
+      const count = counts.get(m) || 0;
+      if (count > bestCount) { bestMonth = m; bestCount = count; }
+    }
+    return bestMonth;
   }
   function allTimeMatrixHtml() {
     const heads = D.monthsShort.map((m) => `<span class="ym-head">${m}</span>`).join('');
@@ -588,14 +620,22 @@ export function startNocturneApp(D) {
       state.scope = D.years[D.years.length - 1];
     }
     const scope = currentScope();
-    const sub = `<b>${scope.year}</b> \u00b7 ${scope.entryCount} diary entries across ${scope.filmCount} films`;
+    const phone = isPhone();
+    if (phone) {
+      const valid = Number.isInteger(state.calMonth) && state.calMonth >= 1 && state.calMonth <= 12;
+      state.calMonth = valid ? state.calMonth : defaultCalendarMonth(scope);
+    }
+    const calendarBody = phone
+      ? `<div class="calendar-single">${monthCardHtml(scope, state.calMonth, { single: true })}</div>`
+      : yearCalendarHtml(scope);
+    const sub = `<b>${scope.year}</b> · ${scope.entryCount} diary entries across ${scope.filmCount} films`;
     $('#main').innerHTML = `
       <div class="scope-tab-row"><div class="year-tabs" role="tablist" aria-label="Year">${yearTabsHtml(state.scope)}</div></div>
       ${viewHead('Calendar', sub)}
       <div class="calendar-layout">
         <section class="calendar-main" aria-label="${scope.year}">
           <div class="section-bar"><h2>${scope.year}</h2>${calendarLegend(false)}</div>
-          ${yearCalendarHtml(scope)}
+          ${calendarBody}
         </section>
         ${diaryPanelHtml(scope)}
       </div>`;
@@ -1011,11 +1051,11 @@ export function startNocturneApp(D) {
   function personRowsHtml(groups, kind, selectedKey) {
     return groups.map((g) => {
       const active = g.label === selectedKey;
-      return `<button type="button" class="rank-row person-row${active ? ' is-active' : ''}" data-action="open-record" data-type="${kind}" data-key="${esc(g.label)}" data-person-row data-person-kind="${kind}" data-person-key="${esc(g.label)}" aria-label="Open ${esc(g.label)}">
-        <span class="rank-name">${esc(g.label)}</span>
+      return `<div class="rank-row person-row${active ? ' is-active' : ''}" data-key="${esc(g.label)}" data-person-row data-person-kind="${kind}" data-person-key="${esc(g.label)}">
+        <button type="button" class="rank-name person-name-link" data-action="open-record" data-type="${kind}" data-key="${esc(g.label)}" aria-label="Open ${esc(g.label)}">${esc(g.label)}</button>
         <span class="rank-count">${g.count}</span>
         <span class="rank-avg">${g.avg == null ? '-' : fmtAvg(g.avg)}</span>
-      </button>`;
+      </div>`;
     }).join('');
   }
   function personPreviewHtml(kind, groups, scope, selectedKey) {
@@ -1243,7 +1283,7 @@ export function startNocturneApp(D) {
       <span class="most-watched-poster">${posterSafeHtml(film.poster, film.title)}</span>
       <span class="most-watched-info"><b>${esc(film.title)}</b><em>${count} viewings</em></span>
     </button>`).join('');
-    return `<section class="stats-section" aria-labelledby="stats-most-watched"><div class="section-bar"><h2 id="stats-most-watched">Your most watched</h2></div><div class="most-watched-grid">${cards}</div></section>`;
+    return `<section class="stats-section" aria-labelledby="stats-most-watched"><div class="section-bar"><h2 id="stats-most-watched">Your most rewatched</h2></div><div class="most-watched-grid">${cards}</div></section>`;
   }
   function countryNorm(value) {
     return (value || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1334,6 +1374,8 @@ export function startNocturneApp(D) {
   let worldView = { baseX: 0, baseY: 0, baseW: 1000, baseH: 500, scale: 1, cx: 500, cy: 250 };
   let worldDrag = null;
   let worldDragMoved = false;
+  const worldTouches = new Map();
+  let worldPinch = null;
   function clampWorldView() {
     const halfW = worldView.baseW / (2 * worldView.scale);
     const halfH = worldView.baseH / (2 * worldView.scale);
@@ -1456,6 +1498,8 @@ export function startNocturneApp(D) {
     worldView = { baseX: vbX, baseY: vbY, baseW, baseH, scale: 1, cx: vbX + baseW / 2, cy: vbY + baseH / 2 };
     worldDrag = null;
     worldDragMoved = false;
+    worldTouches.clear();
+    worldPinch = null;
     const zoomControls = `<div class="world-zoom" role="group" aria-label="Map zoom">
       <button type="button" class="world-zoom-btn" data-action="world-zoom-in" aria-label="Zoom in">+</button>
       <button type="button" class="world-zoom-btn" data-action="world-zoom-out" aria-label="Zoom out" disabled>&minus;</button>
@@ -1465,9 +1509,9 @@ export function startNocturneApp(D) {
       const hit = matchedByPath.get(country.name);
       if (!hit) return `<path class="world-country" d="${country.d}"></path>`;
       const label = hit.group.label;
-      return `<path class="world-country is-active level-${hit.level}" d="${country.d}" data-action="open-record" data-type="country" data-key="${esc(label)}" data-world-country="${esc(label)}" tabindex="0" role="button" aria-label="${esc(label)}, ${hit.group.count} film${hit.group.count === 1 ? '' : 's'}"><title>${esc(label)}: ${hit.group.count} film${hit.group.count === 1 ? '' : 's'}</title></path>`;
+      return `<path class="world-country is-active level-${hit.level}" d="${country.d}" data-action="focus-world" data-world-country="${esc(label)}" tabindex="0" role="button" aria-label="${esc(label)}, ${hit.group.count} film${hit.group.count === 1 ? '' : 's'}. Shows this country in the card."><title>${esc(label)}: ${hit.group.count} film${hit.group.count === 1 ? '' : 's'}</title></path>`;
     }).join('');
-    const rows = allGroups.map((group) => `<button type="button" class="world-list-row" data-action="open-record" data-type="country" data-key="${esc(group.label)}" data-world-country="${esc(group.label)}"><span>${esc(group.label)}</span><em>${group.count}</em></button>`).join('');
+    const rows = allGroups.map((group) => `<div class="world-list-row" data-world-country="${esc(group.label)}"><button type="button" class="world-list-name" data-action="open-record" data-type="country" data-key="${esc(group.label)}">${esc(group.label)}</button><em>${group.count}</em></div>`).join('');
     return `<section class="stats-section" aria-labelledby="stats-world" data-world-current="${esc(worldDefault)}" data-world-active=""><div class="section-bar"><h2 id="stats-world">World map</h2>${opts.hideMeta ? '' : `<span class="block-meta">${scope.countries.length} countries with films in ${scope.isAll ? 'all time' : scope.year}</span>`}</div>
       <div class="world-layout">
         <div class="world-map-wrap">${zoomControls}<svg class="world-map" viewBox="${D.worldMap.viewBox}" role="group" aria-label="Countries you watched films from. Zoom and pan the map to explore.">${paths}</svg></div>
@@ -1605,7 +1649,10 @@ export function startNocturneApp(D) {
         <span class="hl-text"><span class="hl-label">${esc(label)}</span><span class="hl-title">${esc(film.title)}</span><span class="hl-detail">${esc(detailText)}</span></span>
       </button>`;
     }).join('');
-    return `<section class="stats-section" aria-labelledby="stats-highlow"><div class="section-bar"><h2 id="stats-highlow">Film extremes</h2></div><div class="hl-grid">${cards}</div></section>`;
+    const runtimeNote = (found.longest || found.shortest)
+    ? '<p class="hl-note">Shortest and Longest only count films that are 40 minutes or longer.</p>'
+    : '';
+  return `<section class="stats-section" aria-labelledby="stats-highlow"><div class="section-bar"><h2 id="stats-highlow">Film extremes</h2></div><div class="hl-grid">${cards}</div>${runtimeNote}</section>`;
   }
   function decadePreviewHtml(label, scope) {
     const group = scope.decades.find((d) => d.label === label);
@@ -2075,11 +2122,11 @@ export function startNocturneApp(D) {
     const decades = allDecades.filter((d) => d.count >= 4).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.count - a.count || a.label.localeCompare(b.label));
     const smallDecades = allDecades.filter((d) => d.count < 4).sort((a, b) => parseInt(a.label, 10) - parseInt(b.label, 10));
     const decadeTop = decades;
-    const decadeRows = decadeTop.map((d, index) => `<button type="button" class="decade-row${index === 0 ? ' is-active' : ''}" data-action="open-record" data-type="decade" data-key="${esc(d.label)}" data-decade-row data-decade-key="${esc(d.label)}" aria-label="${esc(d.label)}, average ${fmtAvg(d.avg)}, ${d.count} film${d.count === 1 ? '' : 's'}">
-        <span class="decade-name">${esc(d.label)}</span>
+    const decadeRows = decadeTop.map((d, index) => `<div class="decade-row${index === 0 ? ' is-active' : ''}" data-decade-row data-decade-key="${esc(d.label)}">
+        <button type="button" class="decade-name decade-name-link" data-action="open-record" data-type="decade" data-key="${esc(d.label)}" aria-label="Open ${esc(d.label)}, average ${fmtAvg(d.avg)}, ${d.count} film${d.count === 1 ? '' : 's'}">${esc(d.label)}</button>
         <span class="decade-count">${d.count} film${d.count === 1 ? '' : 's'}</span>
         <span class="decade-avg">${d.avg == null ? '-' : fmtAvg(d.avg)}</span>
-      </button>`).join('');
+      </div>`).join('');
     const decadeNote = smallDecades.length
       ? `<div class="decade-note"><span class="decade-note-label">Decades with less than 4 films:</span>${smallDecades.map((d) => `<button type="button" class="decade-note-item" data-action="open-record" data-type="decade" data-key="${esc(d.label)}">${esc(d.label)}: ${d.count} film${d.count === 1 ? '' : 's'}</button>`).join('<span class="decade-note-sep" aria-hidden="true">·</span>')}</div>`
       : '';
@@ -2434,25 +2481,61 @@ export function startNocturneApp(D) {
     });
     const active = !!(sel.row || sel.col);
     const compact = isCompact();
-    const colHeads = RATING_COLS.map((c) => {
-      const total = m.colTotals[c];
-      const disabled = total === 0;
-      const selected = sel.col === c;
-      return `<button type="button" class="rm-col${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}" ${disabled ? 'disabled' : ''} data-action="rating-col" data-col="${c}" aria-pressed="${selected}" title="${disabled ? 'No films' : `${colName(c)} — ${total} film${total === 1 ? '' : 's'}. Select column.`}">${c === 'unrated' ? 'Unrated' : ratingWord(Number(c))}<small>${total}</small></button>`;
-    }).join('');
-    const rowsHtml = m.rows.map((r) => {
-      const rowSel = sel.row === r.key;
-      const cells = RATING_COLS.map((c) => {
-        const count = r.counts[c];
-        if (!count) return '<span class="rm-cell is-zero" aria-hidden="true"></span>';
-        const cellSel = rowSel && sel.col === c;
-        const rowText = r.key === 'nodate' ? 'No diary date' : `First watched ${r.key}`;
-        return `<button type="button" class="rm-cell level-${levelFor(count)}${cellSel ? ' is-selected' : ''}" data-action="rating-cell" data-row="${r.key}" data-col="${c}" aria-pressed="${cellSel}" aria-label="${esc(rowText)}, ${esc(colName(c))}, ${count} film${count === 1 ? '' : 's'}" title="${esc(rowText)} · ${esc(colName(c))} — ${count} film${count === 1 ? '' : 's'}">${count}</button>`;
+    const phone = isPhone();
+    let matrixHtml = '';
+    let phoneHtml = '';
+    if (phone) {
+      const maxCount = Math.max(1, ...RATING_COLS.map((c) => m.colTotals[c]));
+      const yearChips = m.rows.map((r) => {
+        const selected = sel.row === r.key;
+        return `<button type="button" class="rating-chip${r.key === 'nodate' ? ' is-small' : ''}${selected ? ' is-selected' : ''}" data-action="rating-year-toggle" data-row="${r.key}" aria-pressed="${selected}" title="${r.key === 'nodate' ? 'Films with no diary date' : `Films first watched in ${r.key}`}">${esc(r.label)}</button>`;
       }).join('');
-      return `<button type="button" class="rm-row-label${r.key === 'nodate' ? ' is-small' : ''}${rowSel ? ' is-selected' : ''}" data-action="rating-row" data-row="${r.key}" aria-pressed="${rowSel}" title="${r.key === 'nodate' ? 'Films with no diary date' : `Films first watched in ${r.key}`}">${r.label}</button>${cells}<span class="rm-total">${r.total}</span>`;
-    }).join('');
-    const totalCells = RATING_COLS.map((c) => `<span class="rm-total">${m.colTotals[c]}</span>`).join('');
-    const totalRow = `<span class="rm-sep" aria-hidden="true"></span><span class="rm-total-label">Total</span>${totalCells}<span class="rm-total is-grand">${m.grand}</span>`;
+      const valueRows = RATING_COLS.map((c) => {
+        const total = m.colTotals[c];
+        const disabled = total === 0;
+        const selected = sel.col === c;
+        const label = c === 'unrated' ? 'Unrated' : ratingWord(Number(c));
+        const pct = total ? Math.max(2, Math.round((total / maxCount) * 100)) : 0;
+        return `<button type="button" class="rating-value-row${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}" ${disabled ? 'disabled' : ''} data-action="rating-value-toggle" data-col="${c}" aria-pressed="${selected}" aria-label="${esc(colName(c))} - ${total} film${total === 1 ? '' : 's'}. Filter by rating.">
+          <span class="rv-label">${esc(label)}</span>
+          <span class="rv-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+          <span class="rv-count">${total}</span>
+        </button>`;
+      }).join('');
+      phoneHtml = `<div class="ratings-phone">
+        <div class="rating-years" role="group" aria-label="First watched year">
+          <button type="button" class="rating-chip${!sel.row ? ' is-selected' : ''}" data-action="rating-year-all" aria-pressed="${!sel.row}">All years</button>
+          ${yearChips}
+        </div>
+        <div class="rating-values" role="group" aria-label="Rating">${valueRows}</div>
+      </div>`;
+    } else {
+      const colHeads = RATING_COLS.map((c) => {
+        const total = m.colTotals[c];
+        const disabled = total === 0;
+        const selected = sel.col === c;
+        return `<button type="button" class="rm-col${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}" ${disabled ? 'disabled' : ''} data-action="rating-col" data-col="${c}" aria-pressed="${selected}" title="${disabled ? 'No films' : `${colName(c)} - ${total} film${total === 1 ? '' : 's'}. Select column.`}">${c === 'unrated' ? 'Unrated' : ratingWord(Number(c))}<small>${total}</small></button>`;
+      }).join('');
+      const rowsHtml = m.rows.map((r) => {
+        const rowSel = sel.row === r.key;
+        const cells = RATING_COLS.map((c) => {
+          const count = r.counts[c];
+          if (!count) return '<span class="rm-cell is-zero" aria-hidden="true"></span>';
+          const cellSel = rowSel && sel.col === c;
+          const rowText = r.key === 'nodate' ? 'No diary date' : `First watched ${r.key}`;
+          return `<button type="button" class="rm-cell level-${levelFor(count)}${cellSel ? ' is-selected' : ''}" data-action="rating-cell" data-row="${r.key}" data-col="${c}" aria-pressed="${cellSel}" aria-label="${esc(rowText)}, ${esc(colName(c))}, ${count} film${count === 1 ? '' : 's'}" title="${esc(rowText)} · ${esc(colName(c))} - ${count} film${count === 1 ? '' : 's'}">${count}</button>`;
+        }).join('');
+        return `<button type="button" class="rm-row-label${r.key === 'nodate' ? ' is-small' : ''}${rowSel ? ' is-selected' : ''}" data-action="rating-row" data-row="${r.key}" aria-pressed="${rowSel}" title="${r.key === 'nodate' ? 'Films with no diary date' : `Films first watched in ${r.key}`}">${r.label}</button>${cells}<span class="rm-total">${r.total}</span>`;
+      }).join('');
+      const totalCells = RATING_COLS.map((c) => `<span class="rm-total">${m.colTotals[c]}</span>`).join('');
+      const totalRow = `<span class="rm-sep" aria-hidden="true"></span><span class="rm-total-label">Total</span>${totalCells}<span class="rm-total is-grand">${m.grand}</span>`;
+      matrixHtml = `<div class="mx-scroll" tabindex="0" role="region" aria-label="Films by year first watched and rating, ${D.years[0]} to ${D.years[D.years.length - 1]}, with an undated row. Scroll sideways for all rating columns."><div class="rating-matrix" role="group" aria-label="Films by year first watched and rating, ${D.years[0]} to ${D.years[D.years.length - 1]}, with an undated row">
+        <span aria-hidden="true"></span>${colHeads}<span class="rm-head-total">Total</span>${rowsHtml}${totalRow}
+      </div></div>
+      <div class="matrix-legend">
+        <span class="legend-scale" aria-hidden="true"><span>Fewer</span><i class="ls-0"></i><i class="ls-1"></i><i class="ls-2"></i><i class="ls-3"></i><i class="ls-4"></i><span>More</span></span>
+      </div>`;
+    }
 
     const filterHtml = active
       ? `<i class="marker" aria-hidden="true"></i><span>Selection: <b>${esc(selectionText(sel))}</b></span><button type="button" class="text-link" data-action="clear-rating-selection">Clear</button>`
@@ -2462,16 +2545,9 @@ export function startNocturneApp(D) {
     $('#main').innerHTML = `
       ${viewHead('Ratings', `<b>${D.totals.films} films</b> · ${D.totals.ratedFilms} rated${D.totals.unratedFilms ? ` · ${D.totals.unratedFilms} unrated` : ''} · average ${fmtAvg(D.allTime.avgRating)}`)}
       <div class="ratings-layout">
-        <section class="matrix-section" aria-label="Ratings matrix">
+        <section class="matrix-section" aria-label="Ratings by first-watch year">
           <div class="section-bar"><h2>By year first watched</h2></div>
-          <p class="scroll-hint">Swipe to see all ratings</p>
-          <div class="mx-scroll" tabindex="0" role="region" aria-label="Films by year first watched and rating, ${D.years[0]} to ${D.years[D.years.length - 1]}, with an undated row. Scroll sideways for all rating columns."><div class="rating-matrix" role="group" aria-label="Films by year first watched and rating, ${D.years[0]} to ${D.years[D.years.length - 1]}, with an undated row">
-            <span aria-hidden="true"></span>${colHeads}<span class="rm-head-total">Total</span>${rowsHtml}${totalRow}
-          </div></div>
-          <div class="matrix-legend">
-            <span class="legend-scale" aria-hidden="true"><span>Fewer</span><i class="ls-0"></i><i class="ls-1"></i><i class="ls-2"></i><i class="ls-3"></i><i class="ls-4"></i><span>More</span></span>
-          </div>
-
+          ${phone ? phoneHtml : matrixHtml}
         </section>
         <aside class="live-films" id="liveFilms" aria-label="Selected films">${liveHtml}</aside>
       </div>`;
@@ -2823,7 +2899,8 @@ export function startNocturneApp(D) {
   function setupReveal() {
     if (revealObserver) { revealObserver.disconnect(); revealObserver = null; }
     if (motionObserver) { motionObserver.disconnect(); motionObserver = null; }
-    scrollTargets = $$('#main .profile-head, #main .view-head, #main .stat-figures, #main .films-toolbar, #main .stats-section, #main .film-tile, #main .chart-host, #main .calendar-main, #main .diary-panel, #main .matrix-section, #main .ratings-layout .live-films, #main .record-head, #main .film-record, #main .entity-layout, #main .film-history');
+    scrollTargets = $$('#main .profile-head, #main .view-head, #main .stat-figures, #main .films-toolbar, #main .stats-section, #main .film-tile, #main .chart-host, #main .calendar-main, #main .diary-panel, #main .matrix-section, #main .ratings-layout .live-films, #main .record-head, #main .film-record, #main .entity-layout, #main .film-history')
+      .filter((el) => !(el.classList.contains('film-tile') && el.closest('.top-carousel-track')));
     const charts = $$('#main .chart-host');
     charts.forEach((el) => {
       $$('.chart-bar, .rating-bar', el).forEach((bar, index) => {
@@ -2958,11 +3035,13 @@ export function startNocturneApp(D) {
   function goBack() {
     if (historyStack.length) {
       const originSelector = focusStack.pop();
-      restore(historyStack.pop());
-      state.section = null;
+      const snap = historyStack.pop();
+      restore(snap);
       syncHash();
       renderAll();
-      scrollPageTo(0);
+      const returnScroll = typeof snap.scrollY === 'number' ? snap.scrollY : 0;
+      scrollPageTo(returnScroll);
+      updateStatsSectionFromScroll();
       const target = originSelector ? document.querySelector(originSelector) : null;
       if (target) target.focus({ preventScroll: true });
       else focusMainHeading();
@@ -2993,7 +3072,7 @@ export function startNocturneApp(D) {
     state.view = 'overview'; state.record = null;
     state.section = null;
     historyStack = []; focusStack = [];
-    state.selectedDate = null; state.focusMonth = null; state.slice = null;
+    state.selectedDate = null; state.focusMonth = null; state.calMonth = null; state.slice = null;
     state.filmListExpanded = false; state.dirExpanded = false; state.expandedGroups = new Set();
     if (mode === 'all' || mode === 'world') state.scope = 'all';
     if (mode === 'year' && (state.scope === 'all' || !D.years.includes(Number(state.scope)))) state.scope = D.years[D.years.length - 1];
@@ -3017,7 +3096,7 @@ export function startNocturneApp(D) {
   function setCalendarMonth(year, month) {
     state.scope = normScope(year); state.mode = 'calendar'; state.view = 'overview'; state.record = null;
     historyStack = []; focusStack = [];
-    state.selectedDate = null; state.focusMonth = month; state.slice = null; state.filmListExpanded = false; state.dirExpanded = false; state.expandedGroups = new Set();
+    state.selectedDate = null; state.focusMonth = month; state.calMonth = month; state.slice = null; state.filmListExpanded = false; state.dirExpanded = false; state.expandedGroups = new Set();
     hideSearch(); syncHash(); renderAll();
     scrollPageTo(0);
     focusMainHeading();
@@ -3083,11 +3162,20 @@ export function startNocturneApp(D) {
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.search')) hideSearch();
     const el = e.target.closest('[data-action]');
-    if (!el) return;
+    if (!el) {
+      const personRow = e.target.closest && e.target.closest('[data-person-row]');
+      if (personRow) { previewPerson(personRow.dataset.personKind, personRow.dataset.personKey); return; }
+      const decadeRow = e.target.closest && e.target.closest('[data-decade-row]');
+      if (decadeRow) { previewDecade(decadeRow.dataset.decadeKey); return; }
+      const worldRow = e.target.closest && e.target.closest('.world-list-row[data-world-country]');
+      if (worldRow) { setWorldFocus(worldRow.dataset.worldCountry); return; }
+      return;
+    }
     const action = el.dataset.action;
     if (action === 'home') { e.preventDefault(); home(); return; }
     if (action === 'mode') { setMode(el.dataset.mode); return; }
     if (action === 'scope') { setScope(el.dataset.scope); return; }
+    if (action === 'focus-world') { setWorldFocus(el.dataset.worldCountry || null); return; }
     if (action === 'open-record') { openRecord(el.dataset.type, el.dataset.key); return; }
     if (action === 'search-pick') {
       const input = $('#globalSearch'); if (input) { input.value = ''; input.blur(); }
@@ -3201,7 +3289,40 @@ export function startNocturneApp(D) {
       announce(`${$('.diary-head h2')?.textContent || 'Diary'}. ${$('.diary-sub')?.textContent || ''}`);
       return;
     }
+    if (action === 'calendar-month') {
+      const step = Number(el.dataset.step) || 0;
+      const scope = currentScope();
+      const current = Number.isInteger(state.calMonth) && state.calMonth >= 1 && state.calMonth <= 12 ? state.calMonth : defaultCalendarMonth(scope);
+      const next = Math.min(12, Math.max(1, current + step));
+      if (next !== current) {
+        state.calMonth = next;
+        state.selectedDate = null;
+        state.focusMonth = null;
+        rerender();
+        const nextBtn = $(`.cal-month-step[data-step="${step}"]`);
+        if (nextBtn && !nextBtn.disabled) nextBtn.focus({ preventScroll: true });
+        else { const fallback = $('.cal-month-step:not(:disabled)'); if (fallback) fallback.focus({ preventScroll: true }); }
+        announce(`${D.months[next - 1]} ${scope.year}.`);
+      }
+      return;
+    }
     if (action === 'matrix-cell') { setCalendarMonth(Number(el.dataset.year), Number(el.dataset.month)); return; }
+    if (action === 'rating-year-all') {
+      if (state.selection.row) setSelection({ row: null, col: state.selection.col });
+      return;
+    }
+    if (action === 'rating-year-toggle') {
+      const key = el.dataset.row;
+      const same = state.selection.row === key;
+      setSelection({ row: same ? null : key, col: state.selection.col });
+      return;
+    }
+    if (action === 'rating-value-toggle') {
+      const key = el.dataset.col;
+      const same = state.selection.col === key;
+      setSelection({ row: state.selection.row, col: same ? null : key });
+      return;
+    }
     if (action === 'rating-col') { setSelection({ row: null, col: el.dataset.col }); return; }
     if (action === 'rating-row') { setSelection({ row: el.dataset.row, col: null }); return; }
     if (action === 'rating-cell') { setSelection({ row: el.dataset.row, col: el.dataset.col }); return; }
@@ -3278,11 +3399,14 @@ export function startNocturneApp(D) {
     const row = e.target.closest && e.target.closest('[data-decade-row]');
     if (row) previewDecade(row.dataset.decadeKey);
   });
+  document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, true);
+  document.addEventListener('pointermove', (e) => { if (e.pointerType) lastPointerType = e.pointerType; }, true);
   document.addEventListener('mouseover', (e) => {
     const el = e.target.closest && e.target.closest('[data-world-country]');
     if (el) setWorldFocus(el.dataset.worldCountry);
   });
   document.addEventListener('mouseout', (e) => {
+    if (lastPointerType === 'touch') return;
     const el = e.target.closest && e.target.closest('[data-world-country]');
     if (!el) return;
     const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-world-country]') : null;
@@ -3294,6 +3418,7 @@ export function startNocturneApp(D) {
     if (el) setWorldFocus(el.dataset.worldCountry);
   });
   document.addEventListener('focusout', (e) => {
+    if (lastPointerType === 'touch') return;
     const el = e.target.closest && e.target.closest('[data-world-country]');
     if (!el) return;
     const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-world-country]') : null;
@@ -3372,7 +3497,35 @@ export function startNocturneApp(D) {
   });
   document.addEventListener('pointerdown', (e) => {
     const svg = e.target.closest && e.target.closest('.world-map');
-    if (!svg || worldView.scale <= 1.001) return;
+    if (!svg) return;
+    if (e.pointerType === 'touch') {
+      worldTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (worldTouches.size === 2) {
+        const pts = [...worldTouches.values()].slice(0, 2);
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        const startScale = worldView.scale;
+        const w0 = worldView.baseW / startScale;
+        const h0 = worldView.baseH / startScale;
+        worldPinch = {
+          startDist: Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+          startScale,
+          anchorX: worldView.cx + ((midX - rect.left) / rect.width - 0.5) * w0,
+          anchorY: worldView.cy + ((midY - rect.top) / rect.height - 0.5) * h0,
+          rect,
+          moved: false,
+        };
+        worldDrag = null;
+        svg.classList.remove('is-dragging');
+        svg.classList.add('is-pinching');
+        return;
+      }
+      if (worldTouches.size > 2) return;
+    }
+    if (worldPinch) return;
+    if (worldView.scale <= 1.001) return;
     if (e.button != null && e.button !== 0) return;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -3392,6 +3545,24 @@ export function startNocturneApp(D) {
     try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   });
   window.addEventListener('pointermove', (e) => {
+    if (worldTouches.has(e.pointerId)) worldTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (worldPinch && worldTouches.size >= 2) {
+      const pts = [...worldTouches.values()].slice(0, 2);
+      const rect = worldPinch.rect;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const nextScale = Math.max(1, Math.min(8, worldPinch.startScale * (dist / worldPinch.startDist)));
+      const w = worldView.baseW / nextScale;
+      const h = worldView.baseH / nextScale;
+      worldView.scale = nextScale;
+      worldView.cx = worldPinch.anchorX - ((midX - rect.left) / rect.width - 0.5) * w;
+      worldView.cy = worldPinch.anchorY - ((midY - rect.top) / rect.height - 0.5) * h;
+      worldPinch.moved = true;
+      worldDragMoved = true;
+      applyWorldView();
+      return;
+    }
     if (!worldDrag || e.pointerId !== worldDrag.pointerId) return;
     const dx = e.clientX - worldDrag.startX;
     const dy = e.clientY - worldDrag.startY;
@@ -3403,6 +3574,15 @@ export function startNocturneApp(D) {
     applyWorldView();
   });
   function endWorldDrag(e) {
+    if (e && e.pointerId != null && worldTouches.has(e.pointerId)) worldTouches.delete(e.pointerId);
+    if (worldPinch && (!e || worldTouches.size < 2)) {
+      const svg = $('section[aria-labelledby="stats-world"] .world-map');
+      if (svg) svg.classList.remove('is-pinching');
+      const moved = worldPinch.moved;
+      worldPinch = null;
+      if (moved) window.setTimeout(() => { worldDragMoved = false; }, 0);
+      else worldDragMoved = false;
+    }
     if (!worldDrag) return;
     if (e && e.pointerId != null && e.pointerId !== worldDrag.pointerId) return;
     const svg = $('section[aria-labelledby="stats-world"] .world-map');

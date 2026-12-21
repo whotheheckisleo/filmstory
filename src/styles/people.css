@@ -58,7 +58,7 @@
   background: transparent;
   color: var(--fs-text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: color 160ms ease;
 }
 
@@ -92,6 +92,25 @@
   color: var(--fs-text);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.person-row .person-name-link {
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.person-row .person-name-link:hover,
+.person-row .person-name-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .person-row .rank-count {

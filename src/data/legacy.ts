@@ -24,9 +24,8 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const RATING_VALUES = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 
 function ratingWord(value: number): string {
-  if (value === 0.5) return '½';
   if (Number.isInteger(value)) return String(value);
-  return `${Math.floor(value)}½`;
+  return value.toFixed(1);
 }
 
 function round2(value: number): number {

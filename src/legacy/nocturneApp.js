@@ -6,9 +6,17 @@ export function startNocturneApp(D) {
   document.body.dataset.nocturneStarted = '1';
   document.body.classList.toggle('no-meta', D.allTime.directors.length === 0);
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const MODES = ['all', 'year', 'films', 'calendar', 'ratings', 'world'];
+  const MODES = ['all', 'year', 'films', 'calendar', 'ratings', 'world', 'watchlist'];
   const RATING_COLS = ['0.5', '1', '1.5', '2', '2.5', '3', '3.5', '4', '4.5', '5', 'unrated'];
-  const MODE_KEY = { all: 'all', year: 'year', films: 'films', calendar: 'calendar', ratings: 'ratings', world: 'world' };
+  const MODE_KEY = { all: 'all', year: 'year', films: 'films', calendar: 'calendar', ratings: 'ratings', world: 'world', watchlist: 'watchlist' };
+  const WATCHLIST_FILTER_KEYS = ['genre', 'language', 'country', 'year', 'runtime'];
+  const WATCHLIST_MULTI_KEYS = ['genre', 'language', 'country', 'year'];
+  const WATCHLIST_FILTER_LABELS = { genre: 'Genre', language: 'Language', country: 'Country', year: 'Year', runtime: 'Runtime' };
+  const WATCHLIST_FILTER_SEARCH = { genre: 'genres', language: 'languages', country: 'countries', year: 'years' };
+  const WATCHLIST_FILTER_DEFAULTS = { genre: 'All genres', language: 'All languages', country: 'All countries', year: 'All years' };
+  function watchlistDefaultFilters() {
+    return { genre: [], language: [], country: [], year: [], runtimeMin: null, runtimeMax: null };
+  }
   const STATS_SECTION_SLUGS = {
     'stats-top-films': 'top-films',
     'stats-most-watched': 'most-watched',
@@ -25,6 +33,7 @@ export function startNocturneApp(D) {
     'stats-year-films': 'films',
   };
   const STATS_SECTION_SLUG_SET = new Set(Object.values(STATS_SECTION_SLUGS));
+  const RANK_RATED_MIN = 3;
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -120,12 +129,14 @@ export function startNocturneApp(D) {
 
   // ---------- State ----------
   const state = {
-    mode: 'all', scope: 'all', view: 'overview', record: null, section: null,
+    mode: 'all', scope: 'all', view: 'overview', record: null, section: null, heroFavorite: null,
     groupBy: 'rating', sortBy: 'rating', filmLayout: HAS_POSTERS ? 'wall' : 'index',
     selectedDate: null, focusMonth: null, calMonth: null,
     slice: null, compare: false, statsRanks: { discover: 'watched', directors: 'watched', actors: 'watched', cast: 'watched', crew: 'watched' },
     selection: { row: null, col: null },
     filmListExpanded: false, dirExpanded: false, expandedGroups: new Set(),
+    watchlistFilters: watchlistDefaultFilters(), watchlistSort: 'added',
+    watchlistJob: null, watchlistOpenFilter: null,
   };
   let historyStack = [];
   let focusStack = [];
@@ -168,6 +179,7 @@ export function startNocturneApp(D) {
     if (state.mode === 'films') return `Films, ${scopeLabel()}.`;
     if (state.mode === 'calendar') return `Calendar, ${scopeLabel()}.`;
     if (state.mode === 'world') return 'World map and countries.';
+    if (state.mode === 'watchlist') return `Watchlist, ${(D.watchlistFilms || []).length} films.`;
     return 'Ratings over time, all films.';
   }
   function normScope(v) {
@@ -191,6 +203,16 @@ export function startNocturneApp(D) {
       filmLayout: state.filmLayout,
       expandedGroups: [...state.expandedGroups],
       section: state.section,
+      heroFavorite: state.heroFavorite,
+      watchlistFilters: {
+        genre: [...state.watchlistFilters.genre],
+        language: [...state.watchlistFilters.language],
+        country: [...state.watchlistFilters.country],
+        year: [...state.watchlistFilters.year],
+        runtimeMin: state.watchlistFilters.runtimeMin,
+        runtimeMax: state.watchlistFilters.runtimeMax,
+      },
+      watchlistSort: state.watchlistSort,
       scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
     };
   }
@@ -203,6 +225,17 @@ export function startNocturneApp(D) {
     state.selection = { ...snap.selection };
     state.expandedGroups = new Set(snap.expandedGroups || []);
     state.statsRanks = { discover: 'watched', directors: 'watched', actors: 'watched', cast: 'watched', crew: 'watched', ...(snap.statsRanks || {}) };
+    const wf = snap.watchlistFilters || {};
+    state.watchlistFilters = {
+      genre: Array.isArray(wf.genre) ? wf.genre.map(String) : [],
+      language: Array.isArray(wf.language) ? wf.language.map(String) : [],
+      country: Array.isArray(wf.country) ? wf.country.map(String) : [],
+      year: Array.isArray(wf.year) ? wf.year.map(String) : [],
+      runtimeMin: typeof wf.runtimeMin === 'number' ? wf.runtimeMin : null,
+      runtimeMax: typeof wf.runtimeMax === 'number' ? wf.runtimeMax : null,
+    };
+    state.watchlistSort = snap.watchlistSort || 'added';
+    state.watchlistOpenFilter = null;
   }
 
   function syncHash() {
@@ -210,6 +243,7 @@ export function startNocturneApp(D) {
     if (state.view === 'record' && state.record) h = `record/${state.scope}/${state.record.type}/${encodeURIComponent(state.record.key)}`;
     else if (state.mode === 'ratings') h = 'ratings';
     else if (state.mode === 'world') h = 'world';
+    else if (state.mode === 'watchlist') h = 'watchlist';
     else if (state.mode === 'all') h = state.section ? `all/${state.section}` : 'all';
     else if (state.mode === 'year') {
       const year = state.scope === 'all' ? D.years[D.years.length - 1] : state.scope;
@@ -237,7 +271,7 @@ export function startNocturneApp(D) {
       state.view = 'overview';
       state.record = null;
       state.section = null;
-      let scope = (requestedMode === 'ratings' || requestedMode === 'all' || requestedMode === 'world') ? 'all' : normScope(parts[1] ? decodeURIComponent(parts[1]) : 'all');
+      let scope = (requestedMode === 'ratings' || requestedMode === 'all' || requestedMode === 'world' || requestedMode === 'watchlist') ? 'all' : normScope(parts[1] ? decodeURIComponent(parts[1]) : 'all');
       if ((requestedMode === 'calendar' || requestedMode === 'year') && (scope === 'all' || !D.years.includes(Number(scope)))) {
         scope = D.years[D.years.length - 1];
       }
@@ -740,10 +774,67 @@ export function startNocturneApp(D) {
     const liveTitle = `${sliceLabel(slice)} - ${films.length} film${films.length === 1 ? '' : 's'}`;
     return `<aside class="live-films stats-live" id="liveFilms" aria-label="Filtered films">${liveFilmsHtml({ films, total: scope.filmCount, scope, compact: isCompact(), expanded: state.filmListExpanded, filterHtml, listKind: 'stats', title: liveTitle })}</aside>`;
   }
+  function animateHeight(el, startHeight, endHeight, onDone = null) {
+    if (!el) { if (onDone) onDone(); return; }
+    if (el.__finishHeight) el.__finishHeight();
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || Math.abs(endHeight - startHeight) < 1) {
+      if (onDone) onDone();
+      return;
+    }
+    let anim = null;
+    try {
+      if (typeof el.animate === 'function') {
+        anim = el.animate(
+          [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+          { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        );
+      }
+    } catch (e) { anim = null; }
+    el.style.overflow = 'hidden';
+    let timer = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (timer) window.clearTimeout(timer);
+      if (anim) { try { anim.cancel(); } catch (e) { /* ignore */ } }
+      el.style.overflow = '';
+      el.style.height = '';
+      el.style.transition = '';
+      el.__finishHeight = null;
+      if (onDone) onDone();
+    };
+    el.__finishHeight = finish;
+    if (anim) {
+      anim.onfinish = finish;
+      timer = window.setTimeout(finish, 480);
+    } else {
+      el.style.height = `${startHeight}px`;
+      el.style.transition = 'none';
+      void el.offsetHeight;
+      el.style.transition = 'height 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.height = `${endHeight}px`;
+      timer = window.setTimeout(finish, 460);
+    }
+  }
   function updateBreakdownSlice(section, scope, updateChart = true) {
     const slot = section.querySelector('#breakdownLive');
     if (!slot) return false;
-    slot.innerHTML = state.slice ? breakdownLiveHtml(scope, state.slice) : '';
+    if (slot.__finishHeight) slot.__finishHeight();
+    const hadContent = Boolean(slot.firstElementChild);
+    const startHeight = hadContent ? Math.ceil(slot.getBoundingClientRect().height) : 0;
+    if (!state.slice) {
+      if (hadContent) {
+        animateHeight(slot, startHeight, 0, () => { slot.innerHTML = ''; });
+      } else {
+        slot.innerHTML = '';
+      }
+    } else {
+      slot.innerHTML = breakdownLiveHtml(scope, state.slice);
+      const endHeight = Math.ceil(slot.scrollHeight);
+      animateHeight(slot, hadContent ? startHeight : 0, endHeight);
+    }
     section.querySelectorAll('.stat-filter').forEach((btn) => {
       const on = isSlice(btn.dataset.kind, btn.dataset.key);
       btn.classList.toggle('is-on', on);
@@ -1028,10 +1119,10 @@ export function startNocturneApp(D) {
       .join('');
     return `<div class="stat-figures" aria-label="Summary figures">${cells}</div>`;
   }
-  function statsTopGroups(groups, section, limit = 7) {
+  function statsTopGroups(groups, section, limit = 7, rankOverride = null) {
     const list = (groups || []).slice();
-    if ((state.statsRanks[section] || 'watched') === 'rated') {
-      const rated = list.filter((group) => group.avg != null && group.count >= 3);
+    if ((rankOverride || state.statsRanks[section] || 'watched') === 'rated') {
+      const rated = list.filter((group) => group.avg != null && group.count >= RANK_RATED_MIN);
       const pool = rated.length ? rated : list.filter((group) => group.avg != null);
       return pool
         .sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.count - a.count || a.label.localeCompare(b.label))
@@ -1084,7 +1175,7 @@ export function startNocturneApp(D) {
     const list = `<div class="stats-block person-block" data-kind="${kind}" data-limit="${limit}" data-person-kind="${kind}"><div class="person-columns" aria-hidden="true"><span>Name</span><span>Films</span><span>Your avg</span></div><div class="rank-list compact-rank person-list" data-person-list="${kind}">${personRowsHtml(sorted, kind, selectedKey)}</div></div>`;
     const preview = `<aside class="person-preview" data-person-preview="${kind}" data-person-key="${esc(selectedKey)}" aria-live="polite">${personPreviewHtml(kind, groups, scope, selectedKey)}</aside>`;
     const body = side === 'right' ? `${list}${preview}` : `${preview}${list}`;
-    return `<section class="stats-section person-section" aria-labelledby="stats-${section}"><div class="section-bar"><h2 id="stats-${section}">${title}</h2>${statsRankToggleHtml(section)}</div><div class="person-layout person-layout--${side}">${body}</div></section>`;
+    return `<section class="stats-section person-section" aria-labelledby="stats-${section}"><div class="section-bar"><h2 id="stats-${section}">${title}</h2>${statsRankToggleHtml(section)}${rankFootnoteHtml(section, scope)}</div><div class="person-layout person-layout--${side}">${body}</div></section>`;
   }
   function updateStatsRankSection(sectionEl, section, rank) {
     sectionEl.querySelectorAll('.rank-toggle button').forEach((btn) => {
@@ -1159,6 +1250,49 @@ export function startNocturneApp(D) {
         }
       });
     });
+    const info = rankFootnoteInfo(section, scope);
+    const showFootnote = rank === 'rated' && info.show;
+    const bar = sectionEl.querySelector(':scope > .section-bar');
+    let footnote = bar ? bar.querySelector(':scope > [data-rank-footnote]') : null;
+    if (showFootnote && bar) {
+      if (!footnote) {
+        footnote = document.createElement('span');
+        footnote.className = 'rank-footnote';
+        footnote.dataset.rankFootnote = '';
+        bar.appendChild(footnote);
+      }
+      footnote.textContent = info.text;
+    } else if (footnote) {
+      footnote.remove();
+    }
+    if (['discover', 'directors', 'actors', 'cast', 'crew'].includes(section)) {
+      updateRankSectionBackdrop(sectionEl, section, rank);
+    }
+  }
+  function hasRatedPool(groups) {
+    return (groups || []).some((group) => group && group.avg != null && group.count >= RANK_RATED_MIN);
+  }
+  function rankFootnoteInfo(section, scope) {
+    if (section === 'discover') {
+      const groups = [...(scope.genres || []), ...(scope.countries || []), ...(scope.languages || [])];
+      return { show: hasRatedPool(groups), text: 'Only genres, countries & languages with 3+ films.' };
+    }
+    if (section === 'directors') {
+      return { show: hasRatedPool(scope.directors), text: 'Only directors with 3+ films are ranked.' };
+    }
+    if (section === 'actors') {
+      return { show: hasRatedPool(scope.actors), text: 'Only cast members with 3+ films are ranked.' };
+    }
+    if (section === 'crew') {
+      const groups = [...(scope.writers || []), ...(scope.cinematographers || []), ...(scope.composers || []), ...(scope.studios || [])];
+      return { show: hasRatedPool(groups), text: 'Only crew and studios with 3+ films are ranked.' };
+    }
+    return { show: false, text: '' };
+  }
+  function rankFootnoteHtml(section, scope) {
+    const info = rankFootnoteInfo(section, scope);
+    const active = (state.statsRanks[section] || 'watched') === 'rated';
+    return active && info.show ? `<span class="rank-footnote" data-rank-footnote>${esc(info.text)}</span>` : '';
   }
   function statsRankToggleHtml(section) {
     const current = state.statsRanks[section] || 'watched';
@@ -1277,7 +1411,7 @@ export function startNocturneApp(D) {
       .map(([filmId, count]) => ({ film: D.filmById[filmId], count }))
       .filter((item) => item.film)
       .sort((a, b) => b.count - a.count || (b.film.rating ?? -1) - (a.film.rating ?? -1) || a.film.title.localeCompare(b.film.title))
-      .slice(0, 4);
+      .slice(0, 8);
     if (!most.length) return '';
     const cards = most.map(({ film, count }) => `<button type="button" class="most-watched-card" data-action="open-record" data-type="film" data-key="${film.id}" aria-label="Open ${esc(film.title)}">
       <span class="most-watched-poster">${posterSafeHtml(film.poster, film.title)}</span>
@@ -1766,6 +1900,11 @@ export function startNocturneApp(D) {
   }
   const filmWashCache = new Map();
   let statsBackdropToken = 0;
+  let sectionBackdropSeq = 0;
+  let heroBackdropToken = 0;
+  let heroPreviewKey = null;
+  let heroBackdropIndex = 0;
+  let heroBackdropCurrent = '';
   function washHueFromRgb(r, g, b) {
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
@@ -1911,29 +2050,238 @@ export function startNocturneApp(D) {
     const director = filmDirectors(film).join(', ') || 'Unknown director';
     return `<p class="backdrop-note${extraClass ? ` ${extraClass}` : ''}" aria-hidden="true">${esc(film.title)} - ${esc(director)} - ${esc(String(film.year || '—'))}</p>`;
   }
+  function favouriteFilms() {
+    const list = (D.profile && D.profile.favoriteFilms) || [];
+    return list.filter((film) => film && (film.poster || film.posterLarge));
+  }
+  function selectedHeroFavourite() {
+    const favs = favouriteFilms();
+    if (!favs.length) return null;
+    return favs.find((film) => film.id === state.heroFavorite) || favs[0];
+  }
+  function updateFavouriteSelection() {
+    const selected = selectedHeroFavourite();
+    $$('.fav-poster').forEach((btn) => {
+      const on = Boolean(selected && btn.dataset.key === selected.id);
+      btn.classList.toggle('is-selected', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function setHeroBackdropImage(bg) {
+    const layers = $$('.profile-head > .hero-backdrop > .hero-backdrop-layer');
+    if (!layers.length) return;
+    if (bg === heroBackdropCurrent) return;
+    if (layers.length < 2) {
+      layers[0].style.backgroundImage = bg ? `url("${bg}")` : 'none';
+      heroBackdropCurrent = bg;
+      return;
+    }
+    const frontIndex = heroBackdropIndex === 1 ? 1 : 0;
+    const nextIndex = 1 - frontIndex;
+    const front = layers[frontIndex];
+    const next = layers[nextIndex];
+    next.style.transition = 'none';
+    next.classList.remove('is-active');
+    next.style.backgroundImage = bg ? `url("${bg}")` : 'none';
+    void next.offsetWidth;
+    next.style.transition = '';
+    next.classList.add('is-active');
+    front.classList.remove('is-active');
+    heroBackdropIndex = nextIndex;
+    heroBackdropCurrent = bg;
+  }
+  function applyHeroBackdrop(film) {
+    const main = $('#main');
+    if (!main || !film) return;
+    const token = ++heroBackdropToken;
+    const profileHead = main.querySelector(':scope > .profile-head');
+    const heroBg = film.backdrop || film.posterLarge || film.poster || '';
+    setHeroBackdropImage(heroBg);
+    if (profileHead) {
+      if (heroBg) profileHead.style.setProperty('--hero-bg', `url("${heroBg}")`);
+      else profileHead.style.removeProperty('--hero-bg');
+      profileHead.querySelectorAll(':scope > .backdrop-note--hero').forEach((node) => node.remove());
+      if (heroBg) profileHead.insertAdjacentHTML('beforeend', backdropNoteHtml(film, 'backdrop-note--hero'));
+    }
+    main.dataset.splashFilm = film.id;
+    main.style.setProperty('--splash-rgb', fallbackWashForId(film.id));
+    applyFilmWash(film, (rgb) => {
+      if (token !== heroBackdropToken) return;
+      if (rgb) main.style.setProperty('--splash-rgb', rgb);
+    });
+  }
+  function restoreSelectedHeroBackdrop() {
+    const film = selectedHeroFavourite();
+    if (!film) return;
+    applyHeroBackdrop(film);
+    updateFavouriteSelection();
+  }
+  function previewHeroFavourite(key) {
+    if (!key || key === heroPreviewKey) return;
+    const film = D.filmById[key];
+    if (!film) return;
+    heroPreviewKey = key;
+    applyHeroBackdrop(film);
+  }
+  function endHeroPreview() {
+    if (heroPreviewKey === null) return;
+    heroPreviewKey = null;
+    const film = selectedHeroFavourite();
+    if (film) applyHeroBackdrop(film);
+  }
+  function crewConfigFor(scope) {
+    return scope.studios.length
+      ? { groups: scope.studios, match: (film, label) => (film.studios || []).includes(label) }
+      : scope.composers.length
+        ? { groups: scope.composers, match: (film, label) => (film.composers || []).includes(label) }
+        : scope.cinematographers.length
+          ? { groups: scope.cinematographers, match: (film, label) => (film.cinematographers || []).includes(label) }
+          : { groups: scope.writers, match: (film, label) => (film.writers || []).includes(label) };
+  }
+  function rankBackdropConfig(scope, section) {
+    if (section === 'discover') return { groups: scope.genres, match: (film, label) => film.genres.includes(label) };
+    if (section === 'directors') return { groups: scope.directors, match: (film, label) => filmDirectors(film).includes(label) };
+    if (section === 'actors') return { groups: scope.actors, match: (film, label) => film.cast.includes(label) };
+    if (section === 'crew') return crewConfigFor(scope);
+    return null;
+  }
+  function ensureSectionBackdrop(section) {
+    let wrap = section.querySelector(':scope > .section-backdrop');
+    if (wrap) return wrap;
+    wrap = document.createElement('div');
+    wrap.className = 'section-backdrop';
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML = '<div class="section-backdrop-layer"></div><div class="section-backdrop-layer"></div>';
+    section.insertBefore(wrap, section.firstChild);
+    wrap.__activeIndex = 0;
+    wrap.__currentBg = '';
+    return wrap;
+  }
+  function setSectionBackdropImage(section, bg, instant) {
+    const wrap = ensureSectionBackdrop(section);
+    const layers = wrap.querySelectorAll(':scope > .section-backdrop-layer');
+    if (!layers.length) return;
+    if (!bg) {
+      layers.forEach((layer) => layer.classList.remove('is-active'));
+      wrap.__currentBg = '';
+      return;
+    }
+    if (bg === wrap.__currentBg && !instant) return;
+    if (instant || layers.length < 2) {
+      layers.forEach((layer, i) => {
+        layer.style.transition = 'none';
+        layer.style.backgroundImage = i === 0 ? `url("${bg}")` : 'none';
+        layer.classList.toggle('is-active', i === 0);
+      });
+      void layers[0].offsetWidth;
+      layers.forEach((layer) => { layer.style.transition = ''; });
+      wrap.__activeIndex = 0;
+      wrap.__currentBg = bg;
+      return;
+    }
+    const frontIndex = wrap.__activeIndex === 1 ? 1 : 0;
+    const nextIndex = 1 - frontIndex;
+    const front = layers[frontIndex];
+    const next = layers[nextIndex];
+    next.style.transition = 'none';
+    next.classList.remove('is-active');
+    next.style.backgroundImage = `url("${bg}")`;
+    void next.offsetWidth;
+    next.style.transition = '';
+    next.classList.add('is-active');
+    front.classList.remove('is-active');
+    wrap.__activeIndex = nextIndex;
+    wrap.__currentBg = bg;
+  }
+  function applySectionBackdrop(section, film) {
+    if (!section) return;
+    const bgToken = String(++sectionBackdropSeq);
+    section.dataset.backdropToken = bgToken;
+    const hadFilm = Boolean(section.dataset.backdropFilm);
+    section.classList.remove('has-bg');
+    section.style.removeProperty('--section-bg');
+    section.style.removeProperty('--wash-rgb');
+    section.querySelectorAll(':scope > .backdrop-note').forEach((node) => node.remove());
+    ensureSectionBackdrop(section);
+    if (!film) {
+      delete section.dataset.backdropFilm;
+      setSectionBackdropImage(section, '', false);
+      return;
+    }
+    section.dataset.backdropFilm = film.id;
+    section.style.setProperty('--wash-rgb', fallbackWashForId(film.id));
+    const bg = film.backdrop || film.posterLarge || film.poster || '';
+    setSectionBackdropImage(section, bg, !hadFilm);
+    if (bg) section.insertAdjacentHTML('beforeend', backdropNoteHtml(film));
+    applyFilmWash(film, (rgb) => {
+      if (section.dataset.backdropToken !== bgToken) return;
+      if (rgb) section.style.setProperty('--wash-rgb', rgb);
+    });
+  }
+  function sectionBackdropUsedIds(section) {
+    const ids = new Set();
+    const main = $('#main');
+    if (main && main.dataset.splashFilm) ids.add(main.dataset.splashFilm);
+    if (state.mode === 'all') {
+      for (const fav of favouriteFilms()) if (fav && fav.id) ids.add(fav.id);
+    }
+    $$('#main > .stats-section').forEach((el) => {
+      if (el !== section && el.dataset.backdropFilm) ids.add(el.dataset.backdropFilm);
+    });
+    return ids;
+  }
+  function updateRankSectionBackdrop(sectionEl, section, rank) {
+    if (!sectionEl) return;
+    const scope = currentScope();
+    const config = rankBackdropConfig(scope, section);
+    if (!config) return;
+    const storeKey = rank === 'rated' ? 'backdropRated' : 'backdropWatched';
+    const otherKey = rank === 'rated' ? 'backdropWatched' : 'backdropRated';
+    const used = sectionBackdropUsedIds(sectionEl);
+    if (sectionEl.dataset[otherKey]) used.add(sectionEl.dataset[otherKey]);
+    const hasImg = (film) => Boolean(film && (film.backdrop || film.posterLarge || film.poster));
+    let film = sectionEl.dataset[storeKey] ? D.filmById[sectionEl.dataset[storeKey]] : null;
+    if (!film || used.has(film.id) || !hasImg(film)) {
+      const top = statsTopGroups(config.groups, section, 1, rank)[0];
+      const candidates = top
+        ? tierShuffled(scope.films.filter((f) => config.match(f, top.label)), (f) => (f.rating == null ? -Infinity : f.rating))
+        : [];
+      film = pickBackdropFilm(candidates, used, scope);
+    }
+    if (film) {
+      sectionEl.dataset[storeKey] = film.id;
+      applySectionBackdrop(sectionEl, film);
+    }
+  }
   function applyStatsBackdrops(scope, fiveStar, heroFilm) {
     const token = ++statsBackdropToken;
     const main = $('#main');
     if (!main) return;
     main.style.removeProperty('--splash-rgb');
-    const profileHead = main.querySelector(':scope > .profile-head');
-    if (profileHead) profileHead.querySelectorAll(':scope > .backdrop-note').forEach((node) => node.remove());
+    heroPreviewKey = null;
+    heroBackdropIndex = 0;
+    heroBackdropCurrent = heroFilm && heroFilm.id ? (heroFilm.backdrop || heroFilm.posterLarge || heroFilm.poster || '') : '';
+    $$('.profile-head > .hero-backdrop > .hero-backdrop-layer').forEach((layer, index) => {
+      layer.classList.toggle('is-active', index === 0);
+      if (index > 0) layer.style.backgroundImage = 'none';
+    });
     if (heroFilm && heroFilm.id) {
-      main.dataset.splashFilm = heroFilm.id;
-      main.style.setProperty('--splash-rgb', fallbackWashForId(heroFilm.id));
-      applyFilmWash(heroFilm, (rgb) => {
-        if (token !== statsBackdropToken) return;
-        if (rgb) main.style.setProperty('--splash-rgb', rgb);
-      });
-      const heroBg = heroFilm.backdrop || heroFilm.posterLarge || heroFilm.poster;
-      if (profileHead && heroBg) profileHead.insertAdjacentHTML('beforeend', backdropNoteHtml(heroFilm, 'backdrop-note--hero'));
+      applyHeroBackdrop(heroFilm);
     } else {
       delete main.dataset.splashFilm;
+      const profileHead = main.querySelector(':scope > .profile-head');
+      if (profileHead) profileHead.querySelectorAll(':scope > .backdrop-note').forEach((node) => node.remove());
     }
     const used = new Set();
+    if (scope.isAll) {
+      for (const fav of favouriteFilms()) {
+        if (fav && fav.id) used.add(fav.id);
+      }
+    }
     if (heroFilm && heroFilm.id) used.add(heroFilm.id);
     const entries = scope.entries || [];
-    const byRating = tierShuffled(scope.films, (film) => (film.rating == null ? -Infinity : film.rating));
+    const ratingScore = (film) => (film.rating == null ? -Infinity : film.rating);
+    const byRating = tierShuffled(scope.films, ratingScore);
 
     // Most watched: random among films tied for the highest viewing count.
     const viewings = new Map();
@@ -1944,7 +2292,7 @@ export function startNocturneApp(D) {
       .filter((item) => item.film);
     const mostWatchedOrder = tierShuffled(rewatched, (item) => item.count).map((item) => item.film);
 
-    // Activity: pick a random busiest date when tied, then a random film from that date.
+    // Activity: pick a random tied busiest date, then the highest-rated film of that day.
     const dayCounts = new Map();
     const dayFilmSets = new Map();
     for (const entry of entries) {
@@ -1958,8 +2306,8 @@ export function startNocturneApp(D) {
     );
     const activityOrder = [];
     for (const day of dayOrder) {
-      const films = shuffleCopy([...dayFilmSets.get(day.date)].map((id) => D.filmById[id]).filter(Boolean));
-      activityOrder.push(...films);
+      const films = [...dayFilmSets.get(day.date)].map((id) => D.filmById[id]).filter(Boolean);
+      activityOrder.push(...tierShuffled(films, ratingScore));
     }
 
     // Milestones backdrop: one of the 50th/100th/... films or the first film, shuffled.
@@ -1997,6 +2345,11 @@ export function startNocturneApp(D) {
       }
       return out;
     };
+    const topGroupBackdropOrder = (groups, section, rank, matchFn) => {
+      const top = statsTopGroups(groups, section, 1, rank)[0];
+      if (!top) return [];
+      return tierShuffled(scope.films.filter((film) => matchFn(film, top.label)), ratingScore);
+    };
     const decadeOrder = (() => {
       const decades = scope.decades.filter((d) => d.count >= 4);
       const ordered = tierShuffled(decades, (d) => (d.avg == null ? -Infinity : d.avg));
@@ -2007,24 +2360,34 @@ export function startNocturneApp(D) {
       }
       return out;
     })();
-    const crewConfig = scope.studios.length
-      ? { groups: scope.studios, match: (film, label) => (film.studios || []).includes(label) }
-      : scope.composers.length
-        ? { groups: scope.composers, match: (film, label) => (film.composers || []).includes(label) }
-        : scope.cinematographers.length
-          ? { groups: scope.cinematographers, match: (film, label) => (film.cinematographers || []).includes(label) }
-          : { groups: scope.writers, match: (film, label) => (film.writers || []).includes(label) };
+    const crewConfig = crewConfigFor(scope);
 
     const specs = [
-      { id: 'stats-top-films', candidates: () => [...fiveStar, ...byRating] },
-      { id: 'stats-most-watched', candidates: () => [...mostWatchedOrder, ...byRating] },
-      { id: 'stats-activity', candidates: () => [...activityOrder, ...byRating] },
+      { id: 'stats-top-films', candidates: () => shuffleCopy(fiveStar) },
+      { id: 'stats-most-watched', candidates: () => mostWatchedOrder },
+      { id: 'stats-activity', candidates: () => activityOrder },
       { id: 'stats-milestones', candidates: () => [...shuffleCopy(milestoneOrder), ...byRating] },
       { id: 'stats-decades', candidates: () => [...decadeOrder, ...byRating] },
-      { id: 'stats-discover', candidates: () => [...groupOrder(scope.genres, (film, label) => film.genres.includes(label)), ...byRating] },
-      { id: 'stats-directors', candidates: () => [...groupOrder(scope.directors, (film, label) => filmDirectors(film).includes(label)), ...byRating] },
-      { id: 'stats-actors', candidates: () => [...groupOrder(scope.actors, (film, label) => film.cast.includes(label)), ...byRating] },
-      { id: 'stats-crew', candidates: () => [...groupOrder(crewConfig.groups, crewConfig.match), ...byRating] },
+      {
+        id: 'stats-discover',
+        sectionKey: 'discover',
+        candidates: () => topGroupBackdropOrder(scope.genres, 'discover', state.statsRanks.discover || 'watched', (film, label) => film.genres.includes(label)),
+      },
+      {
+        id: 'stats-directors',
+        sectionKey: 'directors',
+        candidates: () => topGroupBackdropOrder(scope.directors, 'directors', state.statsRanks.directors || 'watched', (film, label) => filmDirectors(film).includes(label)),
+      },
+      {
+        id: 'stats-actors',
+        sectionKey: 'actors',
+        candidates: () => topGroupBackdropOrder(scope.actors, 'actors', state.statsRanks.actors || 'watched', (film, label) => film.cast.includes(label)),
+      },
+      {
+        id: 'stats-crew',
+        sectionKey: 'crew',
+        candidates: () => topGroupBackdropOrder(crewConfig.groups, 'crew', state.statsRanks.crew || 'watched', crewConfig.match),
+      },
       { id: 'stats-breakdown', candidates: () => byRating },
       { id: 'stats-world', candidates: () => [...groupOrder(scope.countries, (film, label) => film.country === label), ...byRating] },
       {
@@ -2036,33 +2399,18 @@ export function startNocturneApp(D) {
       },
       {
         id: 'stats-year-films',
-        candidates: () => [
-          ...tierShuffled(scope.films, (film) => (film.firstWatched ? Number(film.firstWatched.replace(/-/g, '')) : -Infinity)),
-          ...byRating,
-        ],
+        candidates: () => byRating,
       },
     ];
     for (const spec of specs) {
       const section = main.querySelector(`:scope > .stats-section[aria-labelledby="${spec.id}"]`);
       if (!section) continue;
       const film = pickBackdropFilm(spec.candidates() || [], used, scope);
-      section.classList.remove('has-bg');
-      section.style.removeProperty('--section-bg');
-      section.style.removeProperty('--wash-rgb');
-      section.querySelectorAll(':scope > .backdrop-note').forEach((node) => node.remove());
-      if (!film) continue;
-      section.dataset.backdropFilm = film.id;
-      section.style.setProperty('--wash-rgb', fallbackWashForId(film.id));
-      const bg = film.backdrop || film.posterLarge || film.poster || '';
-      if (bg) {
-        section.classList.add('has-bg');
-        section.style.setProperty('--section-bg', `url("${bg}")`);
-        section.insertAdjacentHTML('beforeend', backdropNoteHtml(film));
+      applySectionBackdrop(section, film);
+      if (spec.sectionKey) {
+        const rank = state.statsRanks[spec.sectionKey] || 'watched';
+        section.dataset[rank === 'rated' ? 'backdropRated' : 'backdropWatched'] = film ? film.id : '';
       }
-      applyFilmWash(film, (rgb) => {
-        if (token !== statsBackdropToken) return;
-        if (rgb) section.style.setProperty('--wash-rgb', rgb);
-      });
     }
   }
   function renderStats() {
@@ -2080,8 +2428,12 @@ export function startNocturneApp(D) {
       ? [profile.username ? `@${profile.username}` : null, profile.location || null, profile.joinedDate ? `Member since ${fmtMonthYear(profile.joinedDate)}` : null].filter(Boolean).join(' · ')
       : '';
     const favorites = scope.isAll ? (profile.favoriteFilms || []).filter((film) => film && (film.poster || film.posterLarge)) : [];
+    const selectedFav = favorites.length ? (favorites.find((film) => film.id === state.heroFavorite) || favorites[0]) : null;
     const favoritesHtml = favorites.length
-      ? `<div class="profile-favourites"><span class="fav-label">Four favourites</span><div class="fav-posters">${favorites.slice(0, 4).map((film) => `<button type="button" class="fav-poster" data-action="open-record" data-type="film" data-key="${film.id}" aria-label="${esc(film.title)}">${posterSafeHtml(film.poster, film.title, ' decoding="async"')}</button>`).join('')}</div></div>`
+      ? `<div class="profile-favourites"><span class="fav-label">Four favourites</span><div class="fav-posters" role="group" aria-label="Header background">${favorites.slice(0, 4).map((film) => {
+          const selected = Boolean(selectedFav && film.id === selectedFav.id);
+          return `<button type="button" class="fav-poster${selected ? ' is-selected' : ''}" data-action="hero-favourite" data-key="${film.id}" aria-pressed="${selected}" aria-label="Use ${esc(film.title)} as the header background" title="Use as header background">${posterSafeHtml(film.poster, film.title, ' decoding="async"')}</button>`;
+        }).join('')}</div></div>`
       : '';
     const scopeHeroFilm = (() => {
       if (scope.isAll) return null;
@@ -2093,11 +2445,12 @@ export function startNocturneApp(D) {
       const tied = rated.filter((film) => film.rating === topRating);
       return tied[Math.floor(Math.random() * tied.length)];
     })();
-    const heroFilm = scope.isAll ? (favorites[0] || (profile.favoriteFilms || [])[0] || null) : scopeHeroFilm;
+    const heroFilm = scope.isAll ? (selectedFav || (profile.favoriteFilms || [])[0] || null) : scopeHeroFilm;
     const heroBg = heroFilm ? (heroFilm.backdrop || heroFilm.posterLarge || heroFilm.poster || '') : '';
     const heroStyle = heroBg ? ` style="--hero-bg:url('${heroBg}')"` : '';
+    const heroBackdropHtml = `<div class="hero-backdrop" aria-hidden="true"><div class="hero-backdrop-layer is-active"${heroBg ? ` style="background-image:url('${heroBg}')"` : ''}></div><div class="hero-backdrop-layer"></div></div>`;
     const headHtml = (profile.givenName || profile.username)
-      ? `<header class="profile-head${favoritesHtml ? '' : ' profile-head--solo'}"${heroStyle}><div class="profile-main">${scope.isAll && kickerParts ? `<p class="profile-kicker">${esc(kickerParts)}</p>` : ''}<h1>${esc(profileTitle)}</h1>${scope.isAll && profile.bio ? `<p class="profile-bio">"${esc(profile.bio)}"</p>` : ''}</div>${favoritesHtml}</header>`
+      ? `<header class="profile-head${favoritesHtml ? '' : ' profile-head--solo'}"${heroStyle}>${heroBackdropHtml}<div class="profile-main">${scope.isAll && kickerParts ? `<p class="profile-kicker">${esc(kickerParts)}</p>` : ''}<h1>${esc(profileTitle)}</h1>${scope.isAll && profile.bio ? `<p class="profile-bio">"${esc(profile.bio)}"</p>` : ''}</div>${favoritesHtml}</header>`
       : viewHead(title);
 
     const fiveStar = shuffleCopy(scope.films.filter((film) => film.rating === 5));
@@ -2140,15 +2493,15 @@ export function startNocturneApp(D) {
     const hasMeta = scope.directors.length > 0 || scope.genres.length > 0 || scope.countries.length > 0 || scope.languages.length > 0;
     const discoverBlocks = statsRankColumnsHtml('discover', scope);
     const discoverHtml = discoverBlocks
-      ? `<section class="stats-section" aria-labelledby="stats-discover"><div class="section-bar"><h2 id="stats-discover">Genres, countries & languages</h2>${statsRankToggleHtml('discover')}</div><div class="stats-columns">${discoverBlocks}</div></section>`
+      ? `<section class="stats-section" aria-labelledby="stats-discover"><div class="section-bar"><h2 id="stats-discover">Genres, countries & languages</h2>${statsRankToggleHtml('discover')}${rankFootnoteHtml('discover', scope)}</div><div class="stats-columns">${discoverBlocks}</div></section>`
       : '';
 
-    const directorsHtml = personSectionHtml('director', 'Directors', scope.directors, scope, 'directors', 'right', 7);
-    const castHtml = personSectionHtml('actor', 'Cast', scope.actors, scope, 'actors', 'left', 7);
+    const directorsHtml = personSectionHtml('director', 'Directors', scope.directors, scope, 'directors', 'right', 8);
+    const castHtml = personSectionHtml('actor', 'Cast', scope.actors, scope, 'actors', 'left', 8);
 
     const crewBlocks = statsRankColumnsHtml('crew', scope);
     const crewHtml = crewBlocks
-      ? `<section class="stats-section" aria-labelledby="stats-crew"><div class="section-bar"><h2 id="stats-crew">Crew & studios</h2>${statsRankToggleHtml('crew')}</div><div class="stats-columns">${crewBlocks}</div></section>`
+      ? `<section class="stats-section" aria-labelledby="stats-crew"><div class="section-bar"><h2 id="stats-crew">Crew & studios</h2>${statsRankToggleHtml('crew')}${rankFootnoteHtml('crew', scope)}</div><div class="stats-columns">${crewBlocks}</div></section>`
       : '';
 
     const filterButtonHtml = (kind, text) => {
@@ -2551,6 +2904,477 @@ export function startNocturneApp(D) {
         </section>
         <aside class="live-films" id="liveFilms" aria-label="Selected films">${liveHtml}</aside>
       </div>`;
+  }
+
+  // ============================================================
+  // WATCHLIST MODE
+  // ============================================================
+  let watchlistLastPickId = null;
+
+  function watchlistRuntimeBounds(films = D.watchlistFilms || []) {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const film of films) {
+      if (film.runtime == null || !Number.isFinite(film.runtime)) continue;
+      min = Math.min(min, film.runtime);
+      max = Math.max(max, film.runtime);
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+    return { min: Math.floor(min), max: Math.ceil(max) };
+  }
+  function watchlistRuntimeValues(filters = state.watchlistFilters, bounds = watchlistRuntimeBounds()) {
+    if (!bounds) return null;
+    const min = filters.runtimeMin == null ? bounds.min : Math.max(bounds.min, Math.min(bounds.max, filters.runtimeMin));
+    const max = filters.runtimeMax == null ? bounds.max : Math.max(bounds.min, Math.min(bounds.max, filters.runtimeMax));
+    return { min: Math.min(min, max), max: Math.max(min, max) };
+  }
+  function watchlistRuntimeLabel(filters = state.watchlistFilters, bounds = watchlistRuntimeBounds()) {
+    if (!bounds || (filters.runtimeMin == null && filters.runtimeMax == null)) return 'Any runtime';
+    const values = watchlistRuntimeValues(filters, bounds);
+    if (!values) return 'Any runtime';
+    if (filters.runtimeMin != null && filters.runtimeMax == null) return `${values.min}+ min`;
+    if (filters.runtimeMin == null && filters.runtimeMax != null) return `Up to ${values.max} min`;
+    if (values.min === values.max) return `${values.min} min`;
+    return `${values.min}\u2013${values.max} min`;
+  }
+  function watchlistFilmMatches(film, filters, runtime) {
+    if (filters.genre.length && !filters.genre.some((value) => film.genres.includes(value))) return false;
+    if (filters.language.length && !filters.language.some((value) => film.languages.includes(value))) return false;
+    if (filters.country.length && !filters.country.some((value) => film.countries.includes(value))) return false;
+    if (filters.year.length) {
+      const key = film.year > 0 ? String(film.year) : 'unknown';
+      if (!filters.year.includes(key)) return false;
+    }
+    if (runtime && (film.runtime == null || film.runtime < runtime.min || film.runtime > runtime.max)) return false;
+    return true;
+  }
+  function watchlistFilteredFilms() {
+    const filters = state.watchlistFilters;
+    const bounds = watchlistRuntimeBounds();
+    const runtime = bounds && (filters.runtimeMin != null || filters.runtimeMax != null)
+      ? watchlistRuntimeValues(filters, bounds)
+      : null;
+    return D.watchlistFilms.filter((film) => watchlistFilmMatches(film, filters, runtime));
+  }
+  function watchlistOptionCounts(films, valuesOf) {
+    const counts = new Map();
+    films.forEach((film) => {
+      new Set(valuesOf(film).filter(Boolean)).forEach((value) => {
+        counts.set(value, (counts.get(value) || 0) + 1);
+      });
+    });
+    return counts;
+  }
+  function watchlistOptionList(counts) {
+    return [...counts.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([value, count]) => [value, value, count]);
+  }
+  function watchlistYearOptions(films) {
+    const counts = new Map();
+    films.forEach((film) => {
+      const key = film.year > 0 ? String(film.year) : 'unknown';
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return [...counts.entries()]
+      .sort((a, b) => {
+        if (a[0] === 'unknown') return 1;
+        if (b[0] === 'unknown') return -1;
+        return Number(b[0]) - Number(a[0]);
+      })
+      .map(([key, count]) => [key, key === 'unknown' ? 'Year unknown' : key, count]);
+  }
+  function watchlistFilterCount(filters = state.watchlistFilters) {
+    let count = 0;
+    WATCHLIST_MULTI_KEYS.forEach((key) => { if (filters[key].length) count += 1; });
+    if (filters.runtimeMin != null || filters.runtimeMax != null) count += 1;
+    return count;
+  }
+  function watchlistFilterIsActive(key) {
+    if (key === 'runtime') return state.watchlistFilters.runtimeMin != null || state.watchlistFilters.runtimeMax != null;
+    return state.watchlistFilters[key].length > 0;
+  }
+  function watchlistFilterOptionName(key, value) {
+    return key === 'year' && value === 'unknown' ? 'Year unknown' : value;
+  }
+  function watchlistFilterButtonText(key) {
+    if (key === 'runtime') return watchlistRuntimeLabel();
+    const selected = state.watchlistFilters[key];
+    if (!selected.length) return WATCHLIST_FILTER_DEFAULTS[key];
+    const first = watchlistFilterOptionName(key, selected[0]);
+    return selected.length === 1 ? first : `${first} +${selected.length - 1}`;
+  }
+  function watchlistFilterFullTitle(key) {
+    if (key === 'runtime') return watchlistRuntimeLabel();
+    const selected = state.watchlistFilters[key];
+    if (!selected.length) return WATCHLIST_FILTER_DEFAULTS[key];
+    return selected.map((value) => watchlistFilterOptionName(key, value)).join(', ');
+  }
+  function watchlistFilterOptionsHtml(key, options) {
+    const selected = state.watchlistFilters[key];
+    return options.map(([value, label, count]) => `<label class="watchlist-option"><input type="checkbox" data-watchlist-option="${key}" value="${esc(value)}"${selected.includes(value) ? ' checked' : ''}><span class="watchlist-option-name" title="${esc(label)}">${esc(label)}</span><span class="watchlist-option-count">${count}</span></label>`).join('');
+  }
+  function watchlistRuntimeMenuHtml() {
+    const bounds = watchlistRuntimeBounds();
+    if (!bounds) return '';
+    const values = watchlistRuntimeValues(state.watchlistFilters, bounds) || bounds;
+    const span = Math.max(1, bounds.max - bounds.min);
+    const minPct = ((values.min - bounds.min) / span) * 100;
+    const maxPct = ((values.max - bounds.min) / span) * 100;
+    return `<div class="watchlist-filter-menu watchlist-runtime-menu" id="watchlistMenu-runtime" data-watchlist-filter-menu="runtime" hidden>
+      <div class="watchlist-sheet-head"><span>Runtime</span><button type="button" class="watchlist-sheet-done" data-action="watchlist-filter-close">Done</button></div>
+      <div class="watchlist-range-head">
+        <span class="watchlist-range-label">Runtime range</span>
+        <span class="watchlist-range-readout" data-watchlist-range-readout>${esc(watchlistRuntimeLabel(state.watchlistFilters, bounds))}</span>
+      </div>
+      <div class="watchlist-range" data-watchlist-range style="--range-min:${minPct.toFixed(2)}%;--range-max:${maxPct.toFixed(2)}%">
+        <div class="watchlist-range-track" aria-hidden="true"><i></i></div>
+        <input type="range" class="watchlist-range-input" data-watchlist-runtime-slider="min" min="${bounds.min}" max="${bounds.max}" step="1" value="${values.min}" aria-label="Minimum runtime">
+        <input type="range" class="watchlist-range-input" data-watchlist-runtime-slider="max" min="${bounds.min}" max="${bounds.max}" step="1" value="${values.max}" aria-label="Maximum runtime">
+      </div>
+      <div class="watchlist-range-scale" aria-hidden="true"><span>${bounds.min} min</span><span>${bounds.max} min</span></div>
+    </div>`;
+  }
+  function watchlistFilterMenuHtml(key, options) {
+    if (key === 'runtime') return watchlistRuntimeMenuHtml();
+    const searchable = options.length > 8;
+    const searchText = WATCHLIST_FILTER_SEARCH[key] || key;
+    return `<div class="watchlist-filter-menu" id="watchlistMenu-${key}" data-watchlist-filter-menu="${key}" hidden>
+      <div class="watchlist-sheet-head"><span>${esc(WATCHLIST_FILTER_LABELS[key])}</span><button type="button" class="watchlist-sheet-done" data-action="watchlist-filter-close">Done</button></div>
+      ${searchable ? `<div class="watchlist-filter-search"><input type="search" data-watchlist-search="${key}" placeholder="Search ${esc(searchText)}" aria-label="Search ${esc(searchText)}" autocomplete="off" spellcheck="false"></div>` : ''}
+      <div class="watchlist-options" data-watchlist-options="${key}">${watchlistFilterOptionsHtml(key, options)}</div>
+      <p class="watchlist-filter-noresults" data-watchlist-noresults="${key}" hidden>No matches</p>
+    </div>`;
+  }
+  function watchlistFilterFieldHtml(key, options) {
+    if (key === 'runtime' ? !watchlistRuntimeBounds() : !options.length) return '';
+    const label = WATCHLIST_FILTER_LABELS[key];
+    const active = watchlistFilterIsActive(key);
+    return `<div class="watchlist-filter${active ? ' is-active' : ''}" data-watchlist-filter-wrap="${key}">
+      <span class="watchlist-filter-caption" id="watchlist-${key}-caption">${esc(label)}</span>
+      <button type="button" class="watchlist-filter-btn${active ? ' is-active' : ''}" data-action="watchlist-filter-toggle" data-filter="${key}" aria-haspopup="true" aria-expanded="false" aria-controls="watchlistMenu-${key}" aria-labelledby="watchlist-${key}-caption watchlist-${key}-value" title="${esc(watchlistFilterFullTitle(key))}">
+        <span class="watchlist-filter-value" id="watchlist-${key}-value" data-watchlist-filter-value="${key}">${esc(watchlistFilterButtonText(key))}</span>
+        <svg class="watchlist-filter-chevron" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      ${watchlistFilterMenuHtml(key, options)}
+    </div>`;
+  }
+  function watchlistSortedFilms(films) {
+    const arr = films.slice();
+    const byTitle = (a, b) => a.title.localeCompare(b.title);
+    if (state.watchlistSort === 'title') return arr.sort((a, b) => byTitle(a, b) || a.year - b.year);
+    if (state.watchlistSort === 'year') return arr.sort((a, b) => b.year - a.year || byTitle(a, b));
+    if (state.watchlistSort === 'runtime') return arr.sort((a, b) => (a.runtime ?? Infinity) - (b.runtime ?? Infinity) || byTitle(a, b));
+    return arr.sort((a, b) => (b.watchlistDate || '').localeCompare(a.watchlistDate || '') || byTitle(a, b));
+  }
+  function watchlistTileHtml(f, visible = true) {
+    const art = posterSafeHtml(f.poster, f.title, ' width="400" height="600"');
+    const metaBits = [f.year > 0 ? String(f.year) : 'Year unknown'];
+    if (f.runtime != null) metaBits.push(`${f.runtime} min`);
+    return `<figure class="film-tile watchlist-tile${f.poster ? '' : ' is-fallback'}" data-key="${esc(f.id)}"${visible ? '' : ' hidden'}>
+      <button type="button" class="tile-poster${f.poster ? '' : ' tile-fallback'}" data-action="watchlist-film" data-key="${esc(f.id)}" aria-label="View ${esc(f.title)} - ${f.year}${creditSuffix(f)}">${art}</button>
+      <figcaption class="tile-info">
+        <button type="button" class="tile-title" data-action="watchlist-film" data-key="${esc(f.id)}" tabindex="-1" aria-hidden="true" title="${esc(f.title)}">${esc(f.title)}</button>
+        <p class="tile-meta">${esc(metaBits.join(' \u00b7 '))}</p>
+      </figcaption>
+    </figure>`;
+  }
+  function watchlistHeadHtml(sub, showPick, matchedCount) {
+    const pick = showPick ? `<div class="watchlist-pick-wrap">
+        <button type="button" class="primary-button watchlist-pick-btn" data-action="watchlist-pick" aria-describedby="watchlistPickHint"${matchedCount ? '' : ' disabled'}>Pick a film</button>
+        <span class="watchlist-pick-tip" id="watchlistPickHint" role="tooltip">Selects a film from your watchlist based on your current filters</span>
+      </div>` : '';
+    return `<header class="view-head watchlist-head">
+      <div class="watchlist-head-copy"><h1>Watchlist</h1><p class="view-sub">${sub}</p></div>
+      ${pick}
+    </header>`;
+  }
+  function watchlistResultsBodyHtml(sortedAll, matchedIds, totalCount) {
+    if (!matchedIds.size) {
+      return `<div class="watchlist-empty">
+        <h2>No films match these filters</h2>
+        <p>Try removing a filter, or clear them to see all ${totalCount} films on your watchlist</p>
+        <button type="button" class="secondary-button" data-action="watchlist-clear">Clear filters</button>
+      </div>`;
+    }
+    return `<div class="film-grid is-posters films-wall watchlist-grid">${sortedAll.map((film) => watchlistTileHtml(film, matchedIds.has(film.id))).join('')}</div>`;
+  }
+  function watchlistJobDetailText(job) {
+    const base = `${job.done ?? 0} of ${job.total ?? 0} films`;
+    return job.current ? `${base} \u00b7 ${job.current}` : base;
+  }
+  function watchlistJobHtml() {
+    const job = state.watchlistJob;
+    if (!job) return '';
+    if (job.status === 'running') {
+      const total = job.total || 0;
+      const percent = total > 0 ? Math.min(100, Math.max(0, ((job.done || 0) / total) * 100)) : 0;
+      return `<div class="watchlist-job" data-watchlist-job role="status">
+        <div class="watchlist-job-head">
+          <p class="watchlist-job-title">Adding posters and details</p>
+          <p class="watchlist-job-detail" data-watchlist-job-detail>${esc(watchlistJobDetailText(job))}</p>
+        </div>
+        <div class="watchlist-job-track" aria-hidden="true"><i data-watchlist-job-bar style="transform:scaleX(${(percent / 100).toFixed(3)})"></i></div>
+      </div>`;
+    }
+    const message = job.status === 'unavailable'
+      ? 'Watchlist details could not be loaded right now. Films are shown with the data already saved; reload to try again.'
+      : (job.message || 'Some watchlist details could not be loaded.');
+    return `<p class="watchlist-job-note" data-watchlist-job>${esc(message)}</p>`;
+  }
+  function renderWatchlist() {
+    state.watchlistOpenFilter = null;
+    const all = D.watchlistFilms || [];
+    const sub = `<b>${all.length} film${all.length === 1 ? '' : 's'}</b> on your watchlist`;
+    if (!all.length) {
+      $('#main').innerHTML = `
+        ${watchlistHeadHtml(sub, false, 0)}
+        <div class="watchlist-empty">
+          <h2>Your watchlist is empty</h2>
+          <p>Films you add on Letterboxd will appear here the next time you import your export</p>
+        </div>`;
+      return;
+    }
+    const matched = watchlistFilteredFilms();
+    const matchedIds = new Set(matched.map((film) => film.id));
+    const sortedAll = watchlistSortedFilms(all);
+    const activeFilters = watchlistFilterCount();
+    const genreOptions = watchlistOptionList(watchlistOptionCounts(all, (f) => f.genres));
+    const languageOptions = watchlistOptionList(watchlistOptionCounts(all, (f) => f.languages));
+    const countryOptions = watchlistOptionList(watchlistOptionCounts(all, (f) => f.countries));
+    const yearOptions = watchlistYearOptions(all);
+    const filterFields = [
+      watchlistFilterFieldHtml('genre', genreOptions),
+      watchlistFilterFieldHtml('language', languageOptions),
+      watchlistFilterFieldHtml('country', countryOptions),
+      watchlistFilterFieldHtml('year', yearOptions),
+      watchlistFilterFieldHtml('runtime', []),
+    ].filter(Boolean).join('');
+    const sortOptions = [['added', 'Recently added'], ['title', 'Title A-Z'], ['year', 'Release year'], ['runtime', 'Shortest runtime']]
+      .map(([value, label]) => `<option value="${value}"${state.watchlistSort === value ? ' selected' : ''}>${label}</option>`).join('');
+    $('#main').innerHTML = `
+      ${watchlistHeadHtml(sub, true, matched.length)}
+      ${watchlistJobHtml()}
+      <div class="watchlist-filters" role="group" aria-label="Filter watchlist">${filterFields}</div>
+      <div class="watchlist-results-bar">
+        <p class="watchlist-count" data-watchlist-count>Showing <b>${matched.length}</b> of ${all.length} film${all.length === 1 ? '' : 's'}</p>
+        <div class="watchlist-results-tools">
+          <div class="watchlist-sort"><label for="watchlistSort">Sort</label><select id="watchlistSort">${sortOptions}</select></div>
+          <button type="button" class="text-link watchlist-clear" data-action="watchlist-clear" data-watchlist-clear${activeFilters ? '' : ' disabled'}>Clear filters</button>
+        </div>
+      </div>
+      <div data-watchlist-results-body>${watchlistResultsBodyHtml(sortedAll, matchedIds, all.length)}</div>
+      <button type="button" class="watchlist-filter-scrim" data-action="watchlist-filter-close" aria-label="Close filters" hidden></button>`;
+  }
+  function updateWatchlistFilterButton(key) {
+    const wrap = document.querySelector(`[data-watchlist-filter-wrap="${key}"]`);
+    if (!wrap) return;
+    const active = watchlistFilterIsActive(key);
+    wrap.classList.toggle('is-active', active);
+    const btn = wrap.querySelector('.watchlist-filter-btn');
+    const valueEl = wrap.querySelector('[data-watchlist-filter-value]');
+    if (valueEl) valueEl.textContent = watchlistFilterButtonText(key);
+    if (btn) {
+      btn.classList.toggle('is-active', active);
+      btn.title = watchlistFilterFullTitle(key);
+    }
+  }
+  function updateWatchlistRuntimeDom() {
+    const wrap = document.querySelector('[data-watchlist-filter-wrap="runtime"]');
+    if (!wrap) return;
+    const bounds = watchlistRuntimeBounds();
+    if (!bounds) return;
+    const values = watchlistRuntimeValues(state.watchlistFilters, bounds) || bounds;
+    const minInput = wrap.querySelector('[data-watchlist-runtime-slider="min"]');
+    const maxInput = wrap.querySelector('[data-watchlist-runtime-slider="max"]');
+    if (minInput) minInput.value = String(values.min);
+    if (maxInput) maxInput.value = String(values.max);
+    const span = Math.max(1, bounds.max - bounds.min);
+    const minPct = ((values.min - bounds.min) / span) * 100;
+    const maxPct = ((values.max - bounds.min) / span) * 100;
+    const range = wrap.querySelector('[data-watchlist-range]');
+    if (range) {
+      range.style.setProperty('--range-min', `${minPct.toFixed(2)}%`);
+      range.style.setProperty('--range-max', `${maxPct.toFixed(2)}%`);
+    }
+    const readout = wrap.querySelector('[data-watchlist-range-readout]');
+    if (readout) readout.textContent = watchlistRuntimeLabel(state.watchlistFilters, bounds);
+  }
+  function refreshWatchlistView(opts = {}) {
+    if (state.view !== 'overview' || state.mode !== 'watchlist') return;
+    const all = D.watchlistFilms || [];
+    const matched = watchlistFilteredFilms();
+    const matchedIds = new Set(matched.map((film) => film.id));
+    const activeFilters = watchlistFilterCount();
+    const pickBtn = $('[data-action="watchlist-pick"]');
+    if (pickBtn) pickBtn.disabled = matched.length === 0;
+    const count = $('[data-watchlist-count]');
+    if (count) count.innerHTML = `Showing <b>${matched.length}</b> of ${all.length} film${all.length === 1 ? '' : 's'}`;
+    const clear = $('[data-watchlist-clear]');
+    if (clear) clear.disabled = activeFilters === 0;
+    const host = $('[data-watchlist-results-body]');
+    if (host) {
+      const grid = host.querySelector('.watchlist-grid');
+      if (opts.rebuild || !grid) {
+        host.innerHTML = watchlistResultsBodyHtml(watchlistSortedFilms(all), matchedIds, all.length);
+      } else if (!matchedIds.size) {
+        host.innerHTML = watchlistResultsBodyHtml([], matchedIds, all.length);
+      } else {
+        grid.querySelectorAll('.watchlist-tile').forEach((tile) => {
+          tile.hidden = !matchedIds.has(tile.dataset.key);
+        });
+      }
+    }
+    WATCHLIST_FILTER_KEYS.forEach(updateWatchlistFilterButton);
+    updateWatchlistRuntimeDom();
+  }
+  function resetWatchlistMenuSearch(menu) {
+    const search = menu.querySelector('[data-watchlist-search]');
+    if (search) search.value = '';
+    menu.querySelectorAll('.watchlist-option').forEach((row) => { row.hidden = false; });
+    const empty = menu.querySelector('[data-watchlist-noresults]');
+    if (empty) empty.hidden = true;
+    const list = menu.querySelector('.watchlist-options');
+    if (list) list.scrollTop = 0;
+  }
+  function closeWatchlistFilterMenus(opts = {}) {
+    const openKey = state.watchlistOpenFilter;
+    state.watchlistOpenFilter = null;
+    document.querySelectorAll('.watchlist-filter.is-open').forEach((wrap) => {
+      wrap.classList.remove('is-open');
+      const btn = wrap.querySelector('.watchlist-filter-btn');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      const menu = wrap.querySelector('.watchlist-filter-menu');
+      if (menu) {
+        menu.hidden = true;
+        resetWatchlistMenuSearch(menu);
+      }
+    });
+    const scrim = $('.watchlist-filter-scrim');
+    if (scrim) scrim.hidden = true;
+    if (opts.focusButton && openKey) {
+      const btn = document.querySelector(`[data-watchlist-filter-wrap="${openKey}"] .watchlist-filter-btn`);
+      if (btn) btn.focus({ preventScroll: true });
+    }
+  }
+  function openWatchlistFilterMenu(key) {
+    const wrap = document.querySelector(`[data-watchlist-filter-wrap="${key}"]`);
+    if (!wrap) return;
+    closeWatchlistFilterMenus();
+    const menu = wrap.querySelector('.watchlist-filter-menu');
+    const btn = wrap.querySelector('.watchlist-filter-btn');
+    if (!menu || !btn) return;
+    state.watchlistOpenFilter = key;
+    wrap.classList.add('is-open');
+    btn.setAttribute('aria-expanded', 'true');
+    menu.hidden = false;
+    const scrim = $('.watchlist-filter-scrim');
+    if (scrim) scrim.hidden = false;
+  }
+  function toggleWatchlistFilterMenu(key) {
+    if (state.watchlistOpenFilter === key) {
+      closeWatchlistFilterMenus({ focusButton: true });
+      return;
+    }
+    openWatchlistFilterMenu(key);
+  }
+  function renderWatchlistPickDialog(film, opts = {}) {
+    const picked = Boolean(opts.picked);
+    const dialog = $('#dataDialog');
+    dialog.classList.add('watchlist-pick-dialog');
+    dialog.dataset.filmId = film.id;
+    const poster = film.posterLarge || film.poster;
+    const metaBits = [];
+    if (film.year > 0) metaBits.push(String(film.year));
+    if (film.runtime != null) metaBits.push(`${film.runtime} min`);
+    const directors = filmDirectors(film);
+    const facts = [
+      film.genres.length ? ['Genres', film.genres.join(', ')] : null,
+      film.countries.length ? ['Country', film.countries.join(', ')] : (film.country ? ['Country', film.country] : null),
+      film.languages.length ? ['Language', film.languages.join(', ')] : (film.language ? ['Language', film.language] : null),
+      film.cast.length ? ['Cast', `${film.cast.slice(0, 6).join(', ')}${film.cast.length > 6 ? ` +${film.cast.length - 6}` : ''}`] : null,
+      film.watchlistDate ? ['On watchlist', `Added ${fmtDate(film.watchlistDate)}`] : null,
+    ].filter(Boolean);
+    const factsHtml = facts.length ? `<dl class="watchlist-pick-facts">${facts.map(([dt, dd]) => `<div><dt>${esc(dt)}</dt><dd>${esc(dd)}</dd></div>`).join('')}</dl>` : '';
+    const poolNote = picked && opts.poolCount
+      ? `<p class="watchlist-pick-pool">1 of ${opts.poolCount} film${opts.poolCount === 1 ? '' : 's'} matching your filters</p>`
+      : '';
+    const letterboxdLink = film.filmUri
+      ? `<a class="secondary-button watchlist-pick-link" href="${esc(film.filmUri)}" target="_blank" rel="noopener noreferrer">Open on Letterboxd</a>`
+      : '';
+    const repickButton = picked
+      ? `<button type="button" class="primary-button watchlist-pick-again-btn" data-action="watchlist-pick-again"${opts.poolCount === 0 ? ' disabled' : ''}>Pick another</button>`
+      : '';
+    const actions = [repickButton, letterboxdLink].filter(Boolean).join('');
+    $('#dataDialogInner').innerHTML = `
+      <div class="dialog-head watchlist-pick-head">
+        <div>
+          <p class="watchlist-pick-kicker">${picked ? 'Picked at random from your watchlist' : 'On your watchlist'}</p>
+          <h2 id="dataDialogTitle">${esc(film.title)}</h2>
+        </div>
+        <button type="button" class="dialog-close" data-action="close-data">Close</button>
+      </div>
+      <div class="watchlist-pick-body">
+        <figure class="watchlist-pick-poster${poster ? '' : ' is-fallback'}">${posterSafeHtml(poster, film.title, ' width="600" height="900"')}</figure>
+        <div class="watchlist-pick-info">
+          ${metaBits.length ? `<p class="watchlist-pick-meta">${esc(metaBits.join(' \u00b7 '))}</p>` : ''}
+          ${directors.length ? `<p class="watchlist-pick-credit">Directed by ${esc(directors.join(', '))}</p>` : ''}
+          ${factsHtml}
+          ${poolNote}
+        </div>
+      </div>
+      ${actions ? `<div class="watchlist-pick-actions">${actions}</div>` : ''}`;
+  }
+  function showWatchlistPickDialog(film, opts = {}) {
+    renderWatchlistPickDialog(film, opts);
+    const dialog = $('#dataDialog');
+    if (!dialog.open) {
+      if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+      const close = dialog.querySelector('.dialog-close');
+      if (close) close.focus({ preventScroll: true });
+    }
+  }
+  function watchlistPickPool() {
+    return watchlistFilteredFilms();
+  }
+  function chooseWatchlistFilm(excludeIds = []) {
+    const pool = watchlistPickPool();
+    if (!pool.length) return null;
+    const excluded = new Set(excludeIds.filter(Boolean));
+    let candidates = pool.filter((film) => !excluded.has(film.id));
+    if (!candidates.length) candidates = pool;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+  function pickWatchlistFilm() {
+    const pool = watchlistPickPool();
+    if (!pool.length) {
+      announce('No watchlist films match these filters.');
+      return;
+    }
+    const film = chooseWatchlistFilm([watchlistLastPickId]);
+    watchlistLastPickId = film.id;
+    showWatchlistPickDialog(film, { picked: true, poolCount: pool.length });
+    announce(`Picked ${film.title} from your watchlist. ${pool.length} film${pool.length === 1 ? '' : 's'} matched.`);
+  }
+  function pickAnotherWatchlistFilm() {
+    const dialog = $('#dataDialog');
+    const currentId = dialog.dataset.filmId;
+    const pool = watchlistPickPool();
+    if (!pool.length) {
+      closeData();
+      return;
+    }
+    const film = chooseWatchlistFilm([currentId]);
+    watchlistLastPickId = film.id;
+    renderWatchlistPickDialog(film, { picked: true, poolCount: pool.length });
+    const again = dialog.querySelector('[data-action="watchlist-pick-again"]');
+    if (again) again.focus({ preventScroll: true });
+    announce(`Picked ${film.title} from your watchlist.`);
+  }
+  function openWatchlistFilm(key) {
+    const film = D.watchlistById && D.watchlistById[key];
+    if (!film) return;
+    showWatchlistPickDialog(film, { picked: false, poolCount: watchlistPickPool().length });
   }
 
   // ============================================================
@@ -2965,6 +3789,7 @@ export function startNocturneApp(D) {
     else if (state.mode === 'films') renderFilms();
     else if (state.mode === 'calendar') renderCalendar();
     else if (state.mode === 'world') renderWorld();
+    else if (state.mode === 'watchlist') renderWatchlist();
     else renderRatings();
     setupReveal();
     if (main && typeof main.animate === 'function') {
@@ -3002,10 +3827,10 @@ export function startNocturneApp(D) {
       <div class="data-section"><h3>Dated vs undated</h3><p><b>${t.datedFilms} films</b> have a dated diary entry. <b>${t.undatedFilms} watched films</b> have no viewing date. Calendar and year views use dated diary entries only; All time counts all ${t.films} films. Rewatches are extra diary entries (${t.rewatches}), not extra films or tiles.</p></div>
       <div class="data-section"><h3>Ratings</h3><p>Ratings belong to films: <b>${t.ratedFilms} rated</b>, <b>${t.unratedFilms} unrated</b>. Averages and distributions count unique rated films; rewatch entries never double-count a rating. Unrated films still count in activity, people and places.</p></div>
       <div class="data-section"><h3>People, genres and places</h3><p>People, genre, country and studio breakdowns appear when TMDb metadata is connected. CSV statistics work without it. Ratings and averages use unique films, never rewatch entries.</p></div>
-      <div class="data-section"><h3>Reviews &amp; watchlist</h3><p><b>${t.reviews} reviews</b> written. <b>${D.profile.watchlistCount} watchlist films</b> are excluded everywhere: wanting to watch is not watching.</p></div>`;
+      <div class="data-section"><h3>Reviews &amp; watchlist</h3><p><b>${t.reviews} reviews</b> written. <b>${D.profile.watchlistCount} watchlist films</b> have their own Watchlist tab and stay out of watched stats: wanting to watch is not watching.</p></div>`;
   }
-  function openData() { renderDataDialog(); const d = $('#dataDialog'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
-  function closeData() { const d = $('#dataDialog'); if (d.close) d.close(); else d.removeAttribute('open'); }
+  function openData() { const d = $('#dataDialog'); d.classList.remove('watchlist-pick-dialog'); delete d.dataset.filmId; renderDataDialog(); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  function closeData() { const d = $('#dataDialog'); if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } }
 
   // ============================================================
   // TRANSITIONS
@@ -3074,7 +3899,7 @@ export function startNocturneApp(D) {
     historyStack = []; focusStack = [];
     state.selectedDate = null; state.focusMonth = null; state.calMonth = null; state.slice = null;
     state.filmListExpanded = false; state.dirExpanded = false; state.expandedGroups = new Set();
-    if (mode === 'all' || mode === 'world') state.scope = 'all';
+    if (mode === 'all' || mode === 'world' || mode === 'watchlist') state.scope = 'all';
     if (mode === 'year' && (state.scope === 'all' || !D.years.includes(Number(state.scope)))) state.scope = D.years[D.years.length - 1];
     if (mode === 'calendar') state.scope = D.years[D.years.length - 1];
     if (mode === 'ratings') { state.scope = 'all'; state.selection = { row: null, col: null }; }
@@ -3142,7 +3967,65 @@ export function startNocturneApp(D) {
   // ============================================================
   // EVENTS
   // ============================================================
+  document.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('[data-watchlist-runtime-slider]')) {
+      const bounds = watchlistRuntimeBounds();
+      if (!bounds) return;
+      const which = e.target.dataset.watchlistRuntimeSlider;
+      const values = watchlistRuntimeValues(state.watchlistFilters, bounds) || bounds;
+      const value = Number(e.target.value);
+      if (!Number.isFinite(value)) return;
+      let min = values.min;
+      let max = values.max;
+      if (which === 'min') min = Math.min(Math.max(bounds.min, value), max);
+      else max = Math.max(Math.min(bounds.max, value), min);
+      state.watchlistFilters.runtimeMin = min > bounds.min ? min : null;
+      state.watchlistFilters.runtimeMax = max < bounds.max ? max : null;
+      refreshWatchlistView();
+      return;
+    }
+    if (e.target.matches && e.target.matches('[data-watchlist-search]')) {
+      const menu = e.target.closest('.watchlist-filter-menu');
+      if (!menu) return;
+      const query = norm(e.target.value.trim());
+      let shown = 0;
+      menu.querySelectorAll('.watchlist-option').forEach((row) => {
+        const name = row.querySelector('.watchlist-option-name')?.textContent || '';
+        const match = !query || norm(name).includes(query);
+        row.hidden = !match;
+        if (match) shown += 1;
+      });
+      const empty = menu.querySelector('[data-watchlist-noresults]');
+      if (empty) empty.hidden = shown > 0;
+    }
+  });
+
   document.addEventListener('change', (e) => {
+    if (e.target.matches && e.target.matches('[data-watchlist-option]')) {
+      const key = e.target.dataset.watchlistOption;
+      if (WATCHLIST_MULTI_KEYS.includes(key)) {
+        const value = e.target.value;
+        const list = state.watchlistFilters[key];
+        if (e.target.checked) {
+          if (!list.includes(value)) list.push(value);
+        } else {
+          state.watchlistFilters[key] = list.filter((item) => item !== value);
+        }
+        refreshWatchlistView();
+        const shown = watchlistFilteredFilms().length;
+        announce(`${shown} film${shown === 1 ? '' : 's'} shown.`);
+      }
+      return;
+    }
+    if (e.target.id === 'watchlistSort') {
+      state.watchlistSort = e.target.value;
+      refreshWatchlistView({ rebuild: true });
+      const select = $('#watchlistSort');
+      if (select) select.focus({ preventScroll: true });
+      const labels = { added: 'recently added', title: 'title', year: 'release year', runtime: 'shortest runtime' };
+      announce(`Watchlist sorted by ${labels[state.watchlistSort] || state.watchlistSort}.`);
+      return;
+    }
     if (e.target.id === 'scopeSelect') { setScope(e.target.value); return; }
     if (e.target.id === 'groupSelect') {
       state.groupBy = e.target.value; state.expandedGroups = new Set();
@@ -3161,6 +4044,9 @@ export function startNocturneApp(D) {
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.search')) hideSearch();
+    if (state.watchlistOpenFilter && !(e.target.closest && e.target.closest('.watchlist-filter'))) {
+      closeWatchlistFilterMenus();
+    }
     const el = e.target.closest('[data-action]');
     if (!el) {
       const personRow = e.target.closest && e.target.closest('[data-person-row]');
@@ -3174,8 +4060,32 @@ export function startNocturneApp(D) {
     const action = el.dataset.action;
     if (action === 'home') { e.preventDefault(); home(); return; }
     if (action === 'mode') { setMode(el.dataset.mode); return; }
+    if (action === 'watchlist-filter-toggle') { toggleWatchlistFilterMenu(el.dataset.filter); return; }
+    if (action === 'watchlist-filter-close') { closeWatchlistFilterMenus({ focusButton: true }); return; }
+    if (action === 'watchlist-pick') { pickWatchlistFilm(); return; }
+    if (action === 'watchlist-pick-again') { pickAnotherWatchlistFilm(); return; }
+    if (action === 'watchlist-film') { openWatchlistFilm(el.dataset.key); return; }
+    if (action === 'watchlist-clear') {
+      state.watchlistFilters = watchlistDefaultFilters();
+      closeWatchlistFilterMenus();
+      renderWatchlistInPlace();
+      const first = $('.watchlist-filter-btn');
+      if (first) first.focus({ preventScroll: true });
+      announce(`Filters cleared. Showing all ${D.watchlistFilms.length} watchlist films.`);
+      return;
+    }
     if (action === 'scope') { setScope(el.dataset.scope); return; }
     if (action === 'focus-world') { setWorldFocus(el.dataset.worldCountry || null); return; }
+    if (action === 'hero-favourite') {
+      const key = el.dataset.key;
+      const fav = D.filmById[key];
+      if (!fav) return;
+      state.heroFavorite = key;
+      heroPreviewKey = null;
+      restoreSelectedHeroBackdrop();
+      announce(`${fav.title} is now the header background.`);
+      return;
+    }
     if (action === 'open-record') { openRecord(el.dataset.type, el.dataset.key); return; }
     if (action === 'search-pick') {
       const input = $('#globalSearch'); if (input) { input.value = ''; input.blur(); }
@@ -3221,7 +4131,13 @@ export function startNocturneApp(D) {
         announce(state.filmListExpanded ? 'All films in this selection shown.' : 'Film list shortened to 12 films.');
         return;
       }
+      const oldLive = $('#liveFilms');
+      const oldHeight = oldLive ? Math.ceil(oldLive.getBoundingClientRect().height) : null;
       const y = window.scrollY; syncHash(); renderAll(); scrollPageTo(y);
+      const newLive = $('#liveFilms');
+      if (newLive && oldHeight != null) {
+        animateHeight(newLive, oldHeight, Math.ceil(newLive.getBoundingClientRect().height));
+      }
       const btn = $('[data-action="toggle-film-list"]'); if (btn) btn.focus({ preventScroll: true });
       announce(state.filmListExpanded ? 'All films in this selection shown.' : 'Film list shortened to 12 films.');
       return;
@@ -3355,7 +4271,15 @@ export function startNocturneApp(D) {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hideSearch(); return; }
+    if (e.key === 'Escape') {
+      if (state.watchlistOpenFilter) {
+        e.preventDefault();
+        closeWatchlistFilterMenus({ focusButton: true });
+        return;
+      }
+      hideSearch();
+      return;
+    }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const el = e.target.closest && e.target.closest('[data-action][tabindex]');
     if (!el) return;
@@ -3412,6 +4336,20 @@ export function startNocturneApp(D) {
     const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('[data-world-country]') : null;
     if (to) return;
     setWorldFocus(null);
+  });
+  document.addEventListener('mouseover', (e) => {
+    if (lastPointerType === 'touch') return;
+    const btn = e.target.closest && e.target.closest('.fav-poster');
+    if (btn) previewHeroFavourite(btn.dataset.key);
+  });
+  document.addEventListener('mouseout', (e) => {
+    if (lastPointerType === 'touch') return;
+    const btn = e.target.closest && e.target.closest('.fav-poster');
+    if (!btn) return;
+    const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('.fav-poster') : null;
+    if (to === btn) return;
+    if (to) previewHeroFavourite(to.dataset.key);
+    else endHeroPreview();
   });
   document.addEventListener('focusin', (e) => {
     const el = e.target.closest && e.target.closest('[data-world-country]');
@@ -3629,6 +4567,7 @@ export function startNocturneApp(D) {
   // Dialog
   const dialog = $('#dataDialog');
   dialog.addEventListener('click', (e) => { if (e.target === dialog) closeData(); });
+  dialog.addEventListener('close', () => { dialog.classList.remove('watchlist-pick-dialog'); delete dialog.dataset.filmId; });
 
   document.addEventListener('keydown', (e) => {
     if (!$('#recapOverlay')) return;
@@ -3701,4 +4640,38 @@ export function startNocturneApp(D) {
     requestScrollMotion();
   });
   updateScrollChrome();
+
+  function renderWatchlistInPlace() {
+    if (state.view !== 'overview' || state.mode !== 'watchlist') return;
+    const y = window.scrollY;
+    renderWatchlist();
+    scrollPageTo(y);
+  }
+  return {
+    setWatchlistJob(job) {
+      const prev = state.watchlistJob;
+      state.watchlistJob = job ? { ...job } : null;
+      if (state.view !== 'overview' || state.mode !== 'watchlist') return;
+      const prevRunning = prev && prev.status === 'running';
+      const nextRunning = state.watchlistJob && state.watchlistJob.status === 'running';
+      if (!prevRunning || !nextRunning) {
+        renderWatchlistInPlace();
+        return;
+      }
+      const detail = $('[data-watchlist-job-detail]');
+      if (detail) detail.textContent = watchlistJobDetailText(state.watchlistJob);
+      const bar = $('[data-watchlist-job-bar]');
+      if (bar) {
+        const total = state.watchlistJob.total || 0;
+        const percent = total > 0 ? Math.min(100, Math.max(0, ((state.watchlistJob.done || 0) / total) * 100)) : 0;
+        bar.style.transform = `scaleX(${(percent / 100).toFixed(3)})`;
+      }
+    },
+    applyWatchlistData(watchlistFilms, watchlistById, job) {
+      if (Array.isArray(watchlistFilms)) D.watchlistFilms = watchlistFilms;
+      if (watchlistById && typeof watchlistById === 'object') D.watchlistById = watchlistById;
+      state.watchlistJob = job ? { ...job } : null;
+      renderWatchlistInPlace();
+    },
+  };
 }

@@ -162,7 +162,7 @@ describe('fallback matching', () => {
       genres: ['Documentary'],
       countries: ['United States'],
       languages: ['English'],
-      matchVersion: 5,
+      matchVersion: 6,
     });
   });
 });
@@ -218,5 +218,18 @@ describe('buildTmdbMetadata', () => {
     });
     expect(posterUrl(metadata.posterPath)).toBe('https://image.tmdb.org/t/p/w342/parasite.jpg');
     expect(posterUrl(null)).toBeNull();
+  });
+
+  it('keeps the full billed cast instead of cutting off after ten names', () => {
+    const cast = Array.from({ length: 14 }, (_, index) => ({ name: `Actor ${index + 1}`, order: index }));
+    const details: TmdbMovieDetails = {
+      id: 2,
+      title: 'Ensemble',
+      release_date: '2023-06-23',
+      credits: { cast, crew: [] },
+    };
+    const metadata = buildTmdbMetadata(baseResult(), details);
+    expect(metadata.cast).toHaveLength(14);
+    expect(metadata.cast[13]).toBe('Actor 14');
   });
 });

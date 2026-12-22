@@ -3,7 +3,7 @@ import { TmdbError, resolveTmdbMetadata, verifyTmdbKey } from './tmdb';
 import type { Library, TmdbMetadata } from './types';
 
 const CONCURRENCY = 4;
-const MATCH_VERSION = 5;
+const MATCH_VERSION = 6;
 
 export function hasCompleteMetadata(meta: TmdbMetadata | undefined): boolean {
   return Boolean(
@@ -14,9 +14,22 @@ export function hasCompleteMetadata(meta: TmdbMetadata | undefined): boolean {
   );
 }
 
+function hasMissingMetadata(library: Library, filmId: string): boolean {
+  return (
+    !hasCompleteMetadata(library.tmdbByFilm?.[filmId]) &&
+    library.tmdbMisses?.[filmId] !== MATCH_VERSION
+  );
+}
+
 export function missingTmdbFilms(library: Library) {
   return library.films.filter(
-    (film) => film.watched && !hasCompleteMetadata(library.tmdbByFilm?.[film.id]),
+    (film) => film.watched && hasMissingMetadata(library, film.id),
+  );
+}
+
+export function missingWatchlistTmdbFilms(library: Library) {
+  return library.films.filter(
+    (film) => film.watchlist && !film.watched && hasMissingMetadata(library, film.id),
   );
 }
 
@@ -33,14 +46,14 @@ export interface EnrichOutcome {
   message?: string;
 }
 
-export async function enrichLibrary(
+async function enrichTargets(
   library: Library,
+  targets: Library['films'],
   options: {
     signal?: AbortSignal;
     onProgress?: (progress: EnrichProgress) => void;
   } = {},
 ): Promise<EnrichOutcome> {
-  const targets = missingTmdbFilms(library);
   if (targets.length === 0) return { status: 'complete', library };
 
   const controller = new AbortController();
@@ -49,6 +62,7 @@ export async function enrichLibrary(
   else options.signal?.addEventListener('abort', abort, { once: true });
 
   const map: Record<string, TmdbMetadata> = { ...(library.tmdbByFilm ?? {}) };
+  const misses: Record<string, number> = { ...(library.tmdbMisses ?? {}) };
   let cursor = 0;
   let done = 0;
   let matched = 0;
@@ -81,6 +95,9 @@ export async function enrichLibrary(
         if (metadata) {
           map[film.id] = metadata;
           matched += 1;
+        } else {
+          // Remember definitive no-matches so the loading screen never retries them in a loop.
+          misses[film.id] = MATCH_VERSION;
         }
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -99,7 +116,7 @@ export async function enrichLibrary(
           current: film.title,
         });
         if (matched > 0 && matched % 25 === 0) {
-          void saveLibrary({ ...library, tmdbByFilm: { ...map } });
+          void saveLibrary({ ...library, tmdbByFilm: { ...map }, tmdbMisses: { ...misses } });
         }
       }
     }
@@ -110,18 +127,48 @@ export async function enrichLibrary(
   );
   options.signal?.removeEventListener('abort', abort);
 
-  const updated: Library = { ...library, tmdbByFilm: { ...map } };
-  if (options.signal?.aborted) return { status: 'unavailable', library };
+  const updated: Library = {
+    ...library,
+    tmdbByFilm: { ...map },
+    tmdbMisses: { ...misses },
+  };
+  if (options.signal?.aborted) {
+    await saveLibrary(updated);
+    return { status: 'unavailable', library: updated };
+  }
 
   await saveLibrary(updated);
 
   if (fatal) return { status: 'failed', library: updated, message: fatal };
-  if (failed === targets.length) {
+  if (failed > 0) {
     return {
       status: 'failed',
       library: updated,
-      message: 'The artwork service could not be reached. Your library is safe and can be opened as it is.',
+      message:
+        failed === targets.length
+          ? 'The artwork service could not be reached. Your library is safe and can be opened as it is.'
+          : 'Some artwork could not be loaded. Your library is safe and can be opened as it is.',
     };
   }
   return { status: 'complete', library: updated };
+}
+
+export async function enrichLibrary(
+  library: Library,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (progress: EnrichProgress) => void;
+  } = {},
+): Promise<EnrichOutcome> {
+  return enrichTargets(library, missingTmdbFilms(library), options);
+}
+
+export async function enrichWatchlist(
+  library: Library,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (progress: EnrichProgress) => void;
+  } = {},
+): Promise<EnrichOutcome> {
+  return enrichTargets(library, missingWatchlistTmdbFilms(library), options);
 }

@@ -148,5 +148,5 @@ export default function App() {
     return <Landing onFiles={handleFiles} error={error} />;
   }
 
-  return <Explorer library={library} />;
+  return <Explorer library={library} onLibraryChange={setLibrary} />;
 }

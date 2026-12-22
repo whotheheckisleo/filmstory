@@ -124,10 +124,27 @@ async function tmdbRequest<T>(
   signal?: AbortSignal,
   attempt = 0,
 ): Promise<T> {
-  const response = await fetch(proxyUrl(path, params), {
-    headers: { Accept: 'application/json' },
-    signal,
-  });
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  }
+  const timer = globalThis.setTimeout(() => controller.abort(), 20_000);
+  let response: Response;
+  try {
+    response = await fetch(proxyUrl(path, params), {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    if (controller.signal.aborted) throw new Error('TMDb request timed out.');
+    throw cause;
+  } finally {
+    globalThis.clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 
   if (response.status === 429 && attempt < 4) {
     const retryAfter = Number(response.headers.get('Retry-After'));
@@ -318,7 +335,6 @@ export function buildTmdbMetadata(
       .slice()
       .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
       .map((member) => member.name),
-    10,
   );
   const crew = details.credits?.crew ?? [];
   const directors = uniqueNames(
@@ -366,7 +382,7 @@ export function buildTmdbMetadata(
     voteCount: details.vote_count ?? result.vote_count ?? null,
     matchedTitle: details.title ?? result.title,
     matchedYear: Number.isFinite(matchedYear) ? matchedYear : null,
-    matchVersion: 5,
+    matchVersion: 6,
   };
 }
 
@@ -430,7 +446,6 @@ export function buildTmdbMetadataFromTv(
       .slice()
       .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
       .map((member) => member.name),
-    10,
   );
 
   return {
@@ -465,7 +480,7 @@ export function buildTmdbMetadataFromTv(
     voteCount: details.vote_count ?? result.vote_count ?? null,
     matchedTitle: details.name ?? result.name,
     matchedYear: Number.isFinite(matchedYear) ? matchedYear : null,
-    matchVersion: 5,
+    matchVersion: 6,
   };
 }
 

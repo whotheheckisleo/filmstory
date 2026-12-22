@@ -109,6 +109,10 @@ interface LegacyFilm {
   firstWatched: string | null;
   lastWatched: string | null;
   watchCount: number;
+  countries: string[];
+  languages: string[];
+  filmUri: string | null;
+  watchlistDate: string | null;
 }
 
 interface LegacyDiaryEntry {
@@ -185,6 +189,8 @@ export function buildLegacyData(library: Library) {
       genres: meta?.genres ?? [],
       country: meta?.countries[0] ?? '',
       language: meta?.languages[0] ?? '',
+      countries: meta?.countries ?? [],
+      languages: meta?.languages ?? [],
       cast: meta?.cast ?? [],
       writers: meta?.writers ?? [],
       composers: meta?.composers ?? [],
@@ -203,11 +209,55 @@ export function buildLegacyData(library: Library) {
       firstWatched: filmEntries[0]?.watchedDate ?? null,
       lastWatched: filmEntries[filmEntries.length - 1]?.watchedDate ?? null,
       watchCount: filmEntries.length,
+      filmUri: film.filmUri,
+      watchlistDate: film.watchlistDate,
     };
   });
 
+  const watchlistFilms: LegacyFilm[] = library.films
+    .filter((film) => film.watchlist && !film.watched)
+    .map((film: LibraryFilm) => {
+      const meta = library.tmdbByFilm?.[film.id];
+      return {
+        id: film.id,
+        title: film.title,
+        year: film.year ?? 0,
+        rating: null,
+        director: meta?.directors[0] ?? '',
+        directors: meta?.directors ?? [],
+        genres: meta?.genres ?? [],
+        country: meta?.countries[0] ?? '',
+        language: meta?.languages[0] ?? '',
+        countries: meta?.countries ?? [],
+        languages: meta?.languages ?? [],
+        cast: meta?.cast ?? [],
+        writers: meta?.writers ?? [],
+        composers: meta?.composers ?? [],
+        cinematographers: meta?.cinematographers ?? [],
+        studios: meta?.studios ?? [],
+        runtime: meta?.runtime ?? null,
+        poster: posterUrl(meta?.posterPath ?? null, false),
+        posterLarge: posterUrl(meta?.posterPath ?? null, true),
+        backdrop: backdropUrl(meta?.backdropPath ?? null),
+        liked: false,
+        releaseDate: meta?.releaseDate ?? null,
+        popularity: meta?.popularity ?? null,
+        voteAverage: meta?.voteAverage ?? null,
+        voteCount: meta?.voteCount ?? null,
+        dated: false,
+        firstWatched: null,
+        lastWatched: null,
+        watchCount: 0,
+        filmUri: film.filmUri,
+        watchlistDate: film.watchlistDate,
+      };
+    });
+
   const filmById: Record<string, LegacyFilm> = Object.fromEntries(
     legacyFilms.map((film) => [film.id, film]),
+  );
+  const watchlistById: Record<string, LegacyFilm> = Object.fromEntries(
+    watchlistFilms.map((film) => [film.id, film]),
   );
 
   const diary: LegacyDiaryEntry[] = datedLibraryEntries
@@ -342,8 +392,11 @@ export function buildLegacyData(library: Library) {
 
   return {
     films: legacyFilms,
+    watchlistFilms,
     diary,
     filmById,
+    // Watchlist films stay out of watched-scope lookups.
+    watchlistById,
     years,
     yearsOverview,
     months: MONTHS,

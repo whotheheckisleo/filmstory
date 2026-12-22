@@ -55,6 +55,21 @@ const library: Library = {
       watchlist: false,
       watchlistDate: null,
     },
+    {
+      id: 'gamma::2022',
+      title: 'Gamma',
+      year: 2022,
+      filmUri: 'https://letterboxd.com/film/gamma/',
+      watched: false,
+      markedWatchedDate: null,
+      ratingHalfSteps: null,
+      ratingDate: null,
+      ratingSource: null,
+      liked: false,
+      likedDate: null,
+      watchlist: true,
+      watchlistDate: '2025-01-15',
+    },
   ],
   diaryEntries: [],
   reviews: [],
@@ -62,6 +77,16 @@ const library: Library = {
   tmdbByFilm: {
     'alpha::2020': metadata,
     'beta::2021': { ...metadata, tmdbId: 2, posterPath: null, directors: ['Director One'] },
+    'gamma::2022': {
+      ...metadata,
+      tmdbId: 3,
+      title: 'Gamma',
+      runtime: 125,
+      genres: ['Comedy'],
+      countries: ['France', 'Belgium'],
+      languages: ['French'],
+      voteAverage: 8.2,
+    },
   },
 };
 
@@ -94,5 +119,24 @@ describe('buildLegacyData with TMDb metadata', () => {
     ]);
     expect(data.allTime.countries).toEqual([{ label: 'Japan', count: 2, avg: 4 }]);
     expect(data.allTime.genres).toEqual([{ label: 'Drama', count: 2, avg: 4 }]);
+  });
+
+  it('keeps watchlist films out of watched stats and exposes their own metadata', () => {
+    expect(data.films.map((film) => film.id)).toEqual(['alpha::2020', 'beta::2021']);
+    expect(data.totals.films).toBe(2);
+    expect(data.watchlistFilms).toHaveLength(1);
+    expect(data.watchlistById['gamma::2022']).toMatchObject({
+      title: 'Gamma',
+      year: 2022,
+      runtime: 125,
+      genres: ['Comedy'],
+      countries: ['France', 'Belgium'],
+      languages: ['French'],
+      voteAverage: 8.2,
+      filmUri: 'https://letterboxd.com/film/gamma/',
+      watchlistDate: '2025-01-15',
+      poster: 'https://image.tmdb.org/t/p/w342/alpha.jpg',
+    });
+    expect(data.filmById['gamma::2022']).toBeUndefined();
   });
 });

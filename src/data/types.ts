@@ -107,5 +107,7 @@ export interface Library {
   reviews: Review[];
   receipt: ImportReceipt;
   tmdbByFilm?: Record<string, TmdbMetadata>;
+  /** Film ids definitively not found on TMDb, mapped to the match version that tried them. */
+  tmdbMisses?: Record<string, number>;
   profile?: Profile;
 }

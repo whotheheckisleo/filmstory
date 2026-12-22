@@ -45,7 +45,12 @@ export default function LibraryImportButton({ library }: { library: Library }) {
       for (const film of next.films) {
         if (previousMetadata[film.id]) keptMetadata[film.id] = previousMetadata[film.id];
       }
-      await saveLibrary({ ...next, tmdbByFilm: keptMetadata });
+      const previousMisses = library.tmdbMisses ?? {};
+      const keptMisses: NonNullable<Library['tmdbMisses']> = {};
+      for (const film of next.films) {
+        if (previousMisses[film.id]) keptMisses[film.id] = previousMisses[film.id];
+      }
+      await saveLibrary({ ...next, tmdbByFilm: keptMetadata, tmdbMisses: keptMisses });
       setMessage(`Imported ${nextWatched} watched films. Reloading…`);
       window.setTimeout(() => window.location.reload(), 550);
     } catch (cause) {

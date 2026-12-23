@@ -84,6 +84,14 @@ Similar to the all-time, but per year.
 
 All films you have watched.
 
+### Directors
+
+All directors you have watched at least one film from.
+
+### Cast
+
+All cast members you have watched at least one film from.
+
 ### Calendar
 
 A visual presentation for how many films you have watched each day.
@@ -108,7 +116,7 @@ Each section uses a film image as its backdrop (`backdrop`, falling back to `pos
 - **By year header:** a random film tied for the highest rating in that year. Favourites can appear in year sections.
 
 | Section | Backdrop film |
-|---|---|
+| --- | --- |
 | Your highest-rated films | One random unused 5★ film |
 | Your most rewatched | Film with the most viewings/rewatches (random among ties) |
 | By year / By week | Random tied busiest diary day → highest-rated film of that day (random among ties) |
@@ -127,7 +135,7 @@ For sections with **Your most watched / Your highest rated** (Genres, Directors,
 
 ## Try it
 
-https://whotheheckisleo.github.io/filmstory/
+[https://whotheheckisleo.github.io/filmstory/]
 
 Export your data from Letterboxd's settings, then drop the ZIP onto the page.
 

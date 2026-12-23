@@ -117,6 +117,12 @@ export default function Explorer({
             <button type="button" className="nav-tab" data-action="mode" data-mode="films">
               Films
             </button>
+            <button type="button" className="nav-tab" data-action="mode" data-mode="directors">
+              Directors
+            </button>
+            <button type="button" className="nav-tab" data-action="mode" data-mode="cast">
+              Cast
+            </button>
             <button type="button" className="nav-tab" data-action="mode" data-mode="calendar">
               Calendar
             </button>

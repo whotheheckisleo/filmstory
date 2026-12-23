@@ -6,14 +6,15 @@ export function startNocturneApp(D) {
   document.body.dataset.nocturneStarted = '1';
   document.body.classList.toggle('no-meta', D.allTime.directors.length === 0);
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const MODES = ['all', 'year', 'films', 'calendar', 'ratings', 'world', 'watchlist'];
+  const MODES = ['all', 'year', 'films', 'directors', 'cast', 'calendar', 'ratings', 'world', 'watchlist'];
   const RATING_COLS = ['0.5', '1', '1.5', '2', '2.5', '3', '3.5', '4', '4.5', '5', 'unrated'];
-  const MODE_KEY = { all: 'all', year: 'year', films: 'films', calendar: 'calendar', ratings: 'ratings', world: 'world', watchlist: 'watchlist' };
+  const MODE_KEY = { all: 'all', year: 'year', films: 'films', directors: 'directors', cast: 'cast', calendar: 'calendar', ratings: 'ratings', world: 'world', watchlist: 'watchlist' };
   const WATCHLIST_FILTER_KEYS = ['genre', 'language', 'country', 'year', 'runtime'];
   const WATCHLIST_MULTI_KEYS = ['genre', 'language', 'country', 'year'];
   const WATCHLIST_FILTER_LABELS = { genre: 'Genre', language: 'Language', country: 'Country', year: 'Year', runtime: 'Runtime' };
   const WATCHLIST_FILTER_SEARCH = { genre: 'genres', language: 'languages', country: 'countries', year: 'years' };
   const WATCHLIST_FILTER_DEFAULTS = { genre: 'All genres', language: 'All languages', country: 'All countries', year: 'All years' };
+  const PEOPLE_PAGE_SIZE = 16;
   function watchlistDefaultFilters() {
     return { genre: [], language: [], country: [], year: [], runtimeMin: null, runtimeMax: null };
   }
@@ -137,6 +138,8 @@ export function startNocturneApp(D) {
     filmListExpanded: false, dirExpanded: false, expandedGroups: new Set(),
     watchlistFilters: watchlistDefaultFilters(), watchlistSort: 'added',
     watchlistJob: null, watchlistOpenFilter: null,
+    directorsSort: 'count', hideDirectorsUnder3: false, directorsPage: 1,
+    castSort: 'count', hideCastUnder3: false, castPage: 1,
   };
   let historyStack = [];
   let focusStack = [];
@@ -177,6 +180,8 @@ export function startNocturneApp(D) {
     if (state.mode === 'all') return 'All time film stats.';
     if (state.mode === 'year') return `${scopeLabel()} film stats.`;
     if (state.mode === 'films') return `Films, ${scopeLabel()}.`;
+    if (state.mode === 'directors') return `Directors, ${D.allTime.directors.length} people.`;
+    if (state.mode === 'cast') return `Cast, ${D.allTime.actors.length} people.`;
     if (state.mode === 'calendar') return `Calendar, ${scopeLabel()}.`;
     if (state.mode === 'world') return 'World map and countries.';
     if (state.mode === 'watchlist') return `Watchlist, ${(D.watchlistFilms || []).length} films.`;
@@ -213,6 +218,8 @@ export function startNocturneApp(D) {
         runtimeMax: state.watchlistFilters.runtimeMax,
       },
       watchlistSort: state.watchlistSort,
+      directorsSort: state.directorsSort, hideDirectorsUnder3: state.hideDirectorsUnder3, directorsPage: state.directorsPage,
+      castSort: state.castSort, hideCastUnder3: state.hideCastUnder3, castPage: state.castPage,
       scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
     };
   }
@@ -236,6 +243,12 @@ export function startNocturneApp(D) {
     };
     state.watchlistSort = snap.watchlistSort || 'added';
     state.watchlistOpenFilter = null;
+    state.directorsSort = ['count', 'rating', 'az', 'za'].includes(snap.directorsSort) ? snap.directorsSort : 'count';
+    state.hideDirectorsUnder3 = Boolean(snap.hideDirectorsUnder3);
+    state.directorsPage = Math.max(1, Math.trunc(Number(snap.directorsPage) || 1));
+    state.castSort = ['count', 'rating', 'az', 'za'].includes(snap.castSort) ? snap.castSort : 'count';
+    state.hideCastUnder3 = Boolean(snap.hideCastUnder3);
+    state.castPage = Math.max(1, Math.trunc(Number(snap.castPage) || 1));
   }
 
   function syncHash() {
@@ -244,6 +257,8 @@ export function startNocturneApp(D) {
     else if (state.mode === 'ratings') h = 'ratings';
     else if (state.mode === 'world') h = 'world';
     else if (state.mode === 'watchlist') h = 'watchlist';
+    else if (state.mode === 'directors') h = 'directors';
+    else if (state.mode === 'cast') h = 'cast';
     else if (state.mode === 'all') h = state.section ? `all/${state.section}` : 'all';
     else if (state.mode === 'year') {
       const year = state.scope === 'all' ? D.years[D.years.length - 1] : state.scope;
@@ -271,7 +286,7 @@ export function startNocturneApp(D) {
       state.view = 'overview';
       state.record = null;
       state.section = null;
-      let scope = (requestedMode === 'ratings' || requestedMode === 'all' || requestedMode === 'world' || requestedMode === 'watchlist') ? 'all' : normScope(parts[1] ? decodeURIComponent(parts[1]) : 'all');
+      let scope = (requestedMode === 'ratings' || requestedMode === 'all' || requestedMode === 'world' || requestedMode === 'watchlist' || requestedMode === 'directors' || requestedMode === 'cast') ? 'all' : normScope(parts[1] ? decodeURIComponent(parts[1]) : 'all');
       if ((requestedMode === 'calendar' || requestedMode === 'year') && (scope === 'all' || !D.years.includes(Number(scope)))) {
         scope = D.years[D.years.length - 1];
       }
@@ -298,11 +313,25 @@ export function startNocturneApp(D) {
 
   // ---------- Header & scope ----------
   function renderHeader() {
+    let activeBtn = null;
     $$('.nav-tab').forEach((btn) => {
       const active = btn.dataset.mode === state.mode;
       btn.classList.toggle('is-active', active);
-      if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+      if (active) { btn.setAttribute('aria-current', 'page'); activeBtn = btn; }
+      else btn.removeAttribute('aria-current');
     });
+    const nav = $('.main-nav');
+    if (nav && activeBtn && nav.dataset.activeMode !== state.mode) {
+      nav.dataset.activeMode = state.mode;
+      if (nav.scrollWidth > nav.clientWidth) {
+        const navRect = nav.getBoundingClientRect();
+        const btnRect = activeBtn.getBoundingClientRect();
+        const btnLeft = btnRect.left - navRect.left + nav.scrollLeft;
+        if (btnLeft < nav.scrollLeft + 4 || btnLeft + btnRect.width > nav.scrollLeft + nav.clientWidth - 4) {
+          nav.scrollLeft = Math.max(0, btnLeft - (nav.clientWidth - btnRect.width) / 2);
+        }
+      }
+    }
     const host = $('#scopeControl');
     if (host) host.innerHTML = '';
   }
@@ -405,10 +434,17 @@ export function startNocturneApp(D) {
   // ============================================================
   // FILMS MODE
   // ============================================================
+  function filmReleaseKey(f) {
+    const date = f.releaseDate ? String(f.releaseDate).slice(0, 10) : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+    return f.year > 0 ? `${String(f.year).padStart(4, '0')}-00-00` : '0000-00-00';
+  }
   function sortFilmsInGroup(films, sortBy, scope) {
     const arr = films.slice();
     if (sortBy === 'title') return arr.sort((a, b) => a.title.localeCompare(b.title));
-    if (sortBy === 'year') return arr.sort((a, b) => b.year - a.year || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
+    if (sortBy === 'title-desc') return arr.sort((a, b) => b.title.localeCompare(a.title));
+    if (sortBy === 'release-desc') return arr.sort((a, b) => filmReleaseKey(b).localeCompare(filmReleaseKey(a)) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
+    if (sortBy === 'release-asc') return arr.sort((a, b) => filmReleaseKey(a).localeCompare(filmReleaseKey(b)) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
     if (sortBy === 'watched') {
       const dateOf = (f) => {
         if (!f.dated) return '';
@@ -504,14 +540,16 @@ export function startNocturneApp(D) {
     const films = scope.films.slice();
     films.sort((a, b) => {
       if (state.sortBy === 'watched') return (b.lastWatched || '').localeCompare(a.lastWatched || '') || (b.firstWatched || '').localeCompare(a.firstWatched || '') || a.title.localeCompare(b.title);
-      if (state.sortBy === 'year') return b.year - a.year || a.title.localeCompare(b.title);
+      if (state.sortBy === 'release-desc') return filmReleaseKey(b).localeCompare(filmReleaseKey(a)) || a.title.localeCompare(b.title);
+      if (state.sortBy === 'release-asc') return filmReleaseKey(a).localeCompare(filmReleaseKey(b)) || a.title.localeCompare(b.title);
       if (state.sortBy === 'title') return a.title.localeCompare(b.title);
+      if (state.sortBy === 'title-desc') return b.title.localeCompare(a.title);
       return (b.rating ?? -1) - (a.rating ?? -1) || (b.firstWatched || '').localeCompare(a.firstWatched || '') || a.title.localeCompare(b.title);
     });
     const sub = scope.isAll
       ? `<b>All time</b> · ${D.totals.films} films · ${scope.ratedCount} rated · average ${fmtAvg(scope.avgRating)}`
       : `<b>${scope.year}</b> · ${scope.filmCount} films · ${scope.ratedCount} rated · average ${fmtAvg(scope.avgRating)}${scope.unratedCount ? ` · ${scope.unratedCount} unrated` : ''}`;
-    const sortOptions = [['rating', 'Your highest rated'], ['watched', 'Newest watched'], ['year', 'Release year'], ['title', 'Title A-Z']]
+    const sortOptions = [['rating', 'Your highest rated'], ['watched', 'Newest watched'], ['release-desc', 'Release date (newest to oldest)'], ['release-asc', 'Release date (oldest to newest)'], ['title', 'Alphabetical (A-Z)'], ['title-desc', 'Alphabetical (Z-A)']]
       .map(([v, l]) => `<option value="${v}"${state.sortBy === v ? ' selected' : ''}>${l}</option>`).join('');
     const posterMode = HAS_POSTERS && state.filmLayout === 'wall';
     const layoutToggle = HAS_POSTERS
@@ -528,6 +566,154 @@ export function startNocturneApp(D) {
         ${layoutToggle}
       </div>
       ${body}`;
+  }
+
+  // ============================================================
+  // DIRECTORS + CAST MODES
+  // ============================================================
+  function peopleKindConfig(kind) {
+    const isDirectors = kind === 'directors';
+    return {
+      kind,
+      recordType: isDirectors ? 'director' : 'actor',
+      title: isDirectors ? 'Directors' : 'Cast',
+      plural: isDirectors ? 'directors' : 'cast members',
+      checkboxLabel: isDirectors ? 'Hide directors with fewer than 3 films watched' : 'Hide cast members with fewer than 3 films watched',
+      sortStateKey: isDirectors ? 'directorsSort' : 'castSort',
+      hideStateKey: isDirectors ? 'hideDirectorsUnder3' : 'hideCastUnder3',
+      pageStateKey: isDirectors ? 'directorsPage' : 'castPage',
+      sortId: isDirectors ? 'directorsSort' : 'castSort',
+      hideId: isDirectors ? 'hideDirectorsUnder3' : 'hideCastUnder3',
+      groups: isDirectors ? D.allTime.directors : D.allTime.actors,
+    };
+  }
+  function sortedPeopleGroups(kind) {
+    const config = peopleKindConfig(kind);
+    let groups = config.groups.slice();
+    if (state[config.hideStateKey]) groups = groups.filter((group) => group.count >= 3);
+    const sort = state[config.sortStateKey];
+    if (sort === 'az') groups.sort((a, b) => a.label.localeCompare(b.label));
+    else if (sort === 'za') groups.sort((a, b) => b.label.localeCompare(a.label));
+    else if (sort === 'rating') groups.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.count - a.count || a.label.localeCompare(b.label));
+    else groups.sort((a, b) => b.count - a.count || (b.avg ?? -1) - (a.avg ?? -1) || a.label.localeCompare(b.label));
+    return { groups, total: config.groups.length };
+  }
+  function personCardFilms(kind, name) {
+    const films = kind === 'directors'
+      ? D.films.filter((film) => filmDirectors(film).includes(name))
+      : D.films.filter((film) => film.cast.includes(name));
+    return films
+      .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || filmReleaseKey(b).localeCompare(filmReleaseKey(a)) || a.title.localeCompare(b.title))
+      .slice(0, 4);
+  }
+  function peopleCardHtml(kind, group) {
+    const config = peopleKindConfig(kind);
+    const avg = group.avg == null ? '-' : fmtAvg(group.avg);
+    const avgAria = group.avg == null ? 'no average rating' : `average rating ${fmtAvg(group.avg)} out of 5`;
+    const image = (D.personImages && D.personImages[group.label]) || null;
+    const films = personCardFilms(kind, group.label);
+    const filmHtml = films.length
+      ? `<span class="people-card-films" aria-hidden="true">${films.map((film) => `<span class="people-card-film">${posterSafeHtml(film.poster, film.title)}</span>`).join('')}</span>`
+      : '';
+    return `<button type="button" class="people-card" data-action="open-record" data-type="${config.recordType}" data-key="${esc(group.label)}" aria-label="Open ${esc(group.label)}, ${group.count} film${group.count === 1 ? '' : 's'}, ${esc(avgAria)}">
+      <span class="people-card-head">
+        <span class="people-card-photo"><span class="poster-fallback person-fallback" aria-hidden="true">${esc(initialsFor(group.label))}</span>${image ? `<img src="${image}" alt="" loading="lazy">` : ''}</span>
+        <span class="people-card-info">
+          <span class="people-card-name">${esc(group.label)}</span>
+          <span class="people-card-rating"><b${group.avg == null ? ' class="is-empty"' : ''}>${esc(avg)}</b><span>avg rating</span></span>
+          <span class="people-card-count">${group.count.toLocaleString()} film${group.count === 1 ? '' : 's'}</span>
+        </span>
+      </span>
+      ${filmHtml}
+    </button>`;
+  }
+  function peopleCardsHtml(kind, groups) {
+    const config = peopleKindConfig(kind);
+    if (!groups.length) {
+      if (config.groups.length && state[config.hideStateKey]) {
+        return `<p class="people-empty">No ${esc(config.plural)} with 3 or more films watched</p>`;
+      }
+      return `<p class="people-empty">No ${esc(config.plural)} data yet. TMDb metadata is needed for ${esc(config.plural)} breakdowns</p>`;
+    }
+    return groups.map((group) => peopleCardHtml(kind, group)).join('');
+  }
+  function peoplePageData(kind) {
+    const config = peopleKindConfig(kind);
+    const { groups, total } = sortedPeopleGroups(kind);
+    const pageCount = Math.max(1, Math.ceil(groups.length / PEOPLE_PAGE_SIZE));
+    let page = Math.trunc(Number(state[config.pageStateKey]) || 1);
+    if (!Number.isFinite(page) || page < 1) page = 1;
+    if (page > pageCount) page = pageCount;
+    state[config.pageStateKey] = page;
+    const start = (page - 1) * PEOPLE_PAGE_SIZE;
+    return { config, groups, total, page, pageCount, start, slice: groups.slice(start, start + PEOPLE_PAGE_SIZE) };
+  }
+  function peopleCountHtml(data) {
+    if (!data.groups.length) return `Showing <b>0</b> of ${data.total.toLocaleString()}`;
+    const from = data.start + 1;
+    const to = data.start + data.slice.length;
+    return `Showing <b>${from.toLocaleString()}&ndash;${to.toLocaleString()}</b> of ${data.groups.length.toLocaleString()}`;
+  }
+  function peoplePaginationHtml(kind, page, pageCount) {
+    if (pageCount <= 1) return '';
+    const config = peopleKindConfig(kind);
+    const pages = [];
+    if (pageCount <= 7) {
+      for (let i = 1; i <= pageCount; i += 1) pages.push(i);
+    } else {
+      pages.push(1);
+      if (page > 4) pages.push('gap');
+      const from = Math.max(2, page - 1);
+      const to = Math.min(pageCount - 1, page + 1);
+      for (let i = from; i <= to; i += 1) pages.push(i);
+      if (page < pageCount - 3) pages.push('gap');
+      pages.push(pageCount);
+    }
+    const numberButtons = pages.map((p) => p === 'gap'
+      ? '<span class="people-page-gap" aria-hidden="true">&hellip;</span>'
+      : `<button type="button" class="people-page-btn${p === page ? ' is-current' : ''}" data-action="people-page" data-kind="${kind}" data-page="${p}"${p === page ? ' aria-current="page"' : ''} aria-label="Page ${p}">${p}</button>`).join('');
+    return `<nav class="people-pagination" aria-label="${esc(config.title)} pages">
+      <button type="button" class="people-page-step" data-action="people-page" data-kind="${kind}" data-page="${page - 1}"${page <= 1 ? ' disabled' : ''}>Previous</button>
+      <div class="people-page-numbers">${numberButtons}</div>
+      <span class="people-page-status">Page ${page.toLocaleString()} of ${pageCount.toLocaleString()}</span>
+      <button type="button" class="people-page-step" data-action="people-page" data-kind="${kind}" data-page="${page + 1}"${page >= pageCount ? ' disabled' : ''}>Next</button>
+    </nav>`;
+  }
+  function renderPeoplePage(kind) {
+    const config = peopleKindConfig(kind);
+    const total = config.groups.length;
+    if (!total) {
+      $('#main').innerHTML = `${viewHead(config.title, `<b>0 ${esc(config.plural)}</b>`)}
+        <p class="people-empty">No ${esc(config.plural)} data yet. TMDb metadata is needed for ${esc(config.plural)} breakdowns</p>`;
+      return;
+    }
+    const data = peoplePageData(kind);
+    const sort = state[config.sortStateKey];
+    const sortOptions = [['count', 'Number of films watched'], ['rating', 'Average rating'], ['az', 'Alphabetical (A-Z)'], ['za', 'Alphabetical (Z-A)']]
+      .map(([value, label]) => `<option value="${value}"${sort === value ? ' selected' : ''}>${label}</option>`).join('');
+    const checked = state[config.hideStateKey] ? ' checked' : '';
+    const sub = `<b>${total.toLocaleString()} ${esc(config.plural)}</b> in your watched films`;
+    $('#main').innerHTML = `
+      ${viewHead(config.title, sub)}
+      <div class="toolbar films-toolbar people-toolbar" role="group" aria-label="Arrange ${esc(config.plural)}">
+        <div class="select-field"><label for="${config.sortId}">Sort</label><select id="${config.sortId}">${sortOptions}</select></div>
+        <label class="people-toggle"><input type="checkbox" id="${config.hideId}"${checked}><span>${esc(config.checkboxLabel)}</span></label>
+        <p class="people-count" data-people-count>${peopleCountHtml(data)}</p>
+      </div>
+      <div class="people-grid" data-people-rows aria-label="${esc(config.title)}">${peopleCardsHtml(kind, data.slice)}</div>
+      <div data-people-pagination>${peoplePaginationHtml(kind, data.page, data.pageCount)}</div>`;
+  }
+  function updatePeopleResults(kind, opts = {}) {
+    if (state.mode !== kind || state.view !== 'overview') return;
+    const config = peopleKindConfig(kind);
+    if (opts.resetPage !== false) state[config.pageStateKey] = 1;
+    const data = peoplePageData(kind);
+    const grid = $('[data-people-rows]');
+    if (grid) grid.innerHTML = peopleCardsHtml(kind, data.slice);
+    const pager = $('[data-people-pagination]');
+    if (pager) pager.innerHTML = peoplePaginationHtml(kind, data.page, data.pageCount);
+    const count = $('[data-people-count]');
+    if (count) count.innerHTML = peopleCountHtml(data);
   }
 
   // ============================================================
@@ -3787,6 +3973,8 @@ export function startNocturneApp(D) {
     if (state.view === 'record' && state.record) renderRecord();
     else if (state.mode === 'all' || state.mode === 'year') renderStats();
     else if (state.mode === 'films') renderFilms();
+    else if (state.mode === 'directors') renderPeoplePage('directors');
+    else if (state.mode === 'cast') renderPeoplePage('cast');
     else if (state.mode === 'calendar') renderCalendar();
     else if (state.mode === 'world') renderWorld();
     else if (state.mode === 'watchlist') renderWatchlist();
@@ -3899,7 +4087,7 @@ export function startNocturneApp(D) {
     historyStack = []; focusStack = [];
     state.selectedDate = null; state.focusMonth = null; state.calMonth = null; state.slice = null;
     state.filmListExpanded = false; state.dirExpanded = false; state.expandedGroups = new Set();
-    if (mode === 'all' || mode === 'world' || mode === 'watchlist') state.scope = 'all';
+    if (mode === 'all' || mode === 'films' || mode === 'directors' || mode === 'cast' || mode === 'world' || mode === 'watchlist') state.scope = 'all';
     if (mode === 'year' && (state.scope === 'all' || !D.years.includes(Number(state.scope)))) state.scope = D.years[D.years.length - 1];
     if (mode === 'calendar') state.scope = D.years[D.years.length - 1];
     if (mode === 'ratings') { state.scope = 'all'; state.selection = { row: null, col: null }; }
@@ -4017,6 +4205,24 @@ export function startNocturneApp(D) {
       }
       return;
     }
+    if (e.target.id === 'directorsSort' || e.target.id === 'castSort') {
+      const kind = e.target.id === 'directorsSort' ? 'directors' : 'cast';
+      const config = peopleKindConfig(kind);
+      state[config.sortStateKey] = ['count', 'rating', 'az', 'za'].includes(e.target.value) ? e.target.value : 'count';
+      updatePeopleResults(kind);
+      const labels = { count: 'number of films watched', rating: 'average rating', az: 'alphabetical A to Z', za: 'alphabetical Z to A' };
+      announce(`${config.title} sorted by ${labels[state[config.sortStateKey]]}.`);
+      return;
+    }
+    if (e.target.id === 'hideDirectorsUnder3' || e.target.id === 'hideCastUnder3') {
+      const kind = e.target.id === 'hideDirectorsUnder3' ? 'directors' : 'cast';
+      const config = peopleKindConfig(kind);
+      state[config.hideStateKey] = e.target.checked;
+      updatePeopleResults(kind);
+      const { groups } = sortedPeopleGroups(kind);
+      announce(`${groups.length} ${config.plural} shown${e.target.checked ? ' with 3 or more films' : ''}.`);
+      return;
+    }
     if (e.target.id === 'watchlistSort') {
       state.watchlistSort = e.target.value;
       refreshWatchlistView({ rebuild: true });
@@ -4037,7 +4243,15 @@ export function startNocturneApp(D) {
     if (e.target.id === 'sortSelect') {
       state.sortBy = e.target.value; invalidate(); syncHash(); renderAll();
       const el = $('#sortSelect'); if (el) el.focus({ preventScroll: true });
-      announce(`Films sorted by ${state.sortBy === 'rating' ? 'your highest rating' : state.sortBy === 'watched' ? 'newest watched' : state.sortBy === 'year' ? 'release year' : 'title'}.`);
+      const sortLabels = {
+        rating: 'your highest rating',
+        watched: 'newest watched',
+        'release-desc': 'release date, newest to oldest',
+        'release-asc': 'release date, oldest to newest',
+        title: 'alphabetical A to Z',
+        'title-desc': 'alphabetical Z to A',
+      };
+      announce(`Films sorted by ${sortLabels[state.sortBy] || state.sortBy}.`);
       return;
     }
   });
@@ -4060,6 +4274,25 @@ export function startNocturneApp(D) {
     const action = el.dataset.action;
     if (action === 'home') { e.preventDefault(); home(); return; }
     if (action === 'mode') { setMode(el.dataset.mode); return; }
+    if (action === 'people-page') {
+      const kind = el.dataset.kind === 'cast' ? 'cast' : 'directors';
+      const page = Math.trunc(Number(el.dataset.page));
+      if (!Number.isFinite(page) || state.mode !== kind || state.view !== 'overview') return;
+      const config = peopleKindConfig(kind);
+      const { groups } = sortedPeopleGroups(kind);
+      const pageCount = Math.max(1, Math.ceil(groups.length / PEOPLE_PAGE_SIZE));
+      const next = Math.min(pageCount, Math.max(1, page));
+      if (state[config.pageStateKey] === next) return;
+      state[config.pageStateKey] = next;
+      updatePeopleResults(kind, { resetPage: false });
+      scrollPageTo(0);
+      const visibleButtons = $$('[data-action="people-page"]').filter((btn) => btn.dataset.page === String(next) && btn.getClientRects().length > 0 && !btn.disabled);
+      const step = $$('.people-page-step').find((btn) => !btn.disabled);
+      const focusEl = visibleButtons[0] || step;
+      if (focusEl) focusEl.focus({ preventScroll: true });
+      announce(`${config.title}, page ${next} of ${pageCount}.`);
+      return;
+    }
     if (action === 'watchlist-filter-toggle') { toggleWatchlistFilterMenu(el.dataset.filter); return; }
     if (action === 'watchlist-filter-close') { closeWatchlistFilterMenus({ focusButton: true }); return; }
     if (action === 'watchlist-pick') { pickWatchlistFilm(); return; }

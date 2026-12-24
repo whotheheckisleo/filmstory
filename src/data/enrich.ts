@@ -4,6 +4,8 @@ import type { Library, TmdbMetadata } from './types';
 
 const CONCURRENCY = 4;
 const MATCH_VERSION = 6;
+// Bump when matching changes so old misses are retried without re-enriching every matched film.
+const MISS_VERSION = 7;
 
 export function hasCompleteMetadata(meta: TmdbMetadata | undefined): boolean {
   return Boolean(
@@ -17,7 +19,7 @@ export function hasCompleteMetadata(meta: TmdbMetadata | undefined): boolean {
 function hasMissingMetadata(library: Library, filmId: string): boolean {
   return (
     !hasCompleteMetadata(library.tmdbByFilm?.[filmId]) &&
-    library.tmdbMisses?.[filmId] !== MATCH_VERSION
+    library.tmdbMisses?.[filmId] !== MISS_VERSION
   );
 }
 
@@ -97,7 +99,7 @@ async function enrichTargets(
           matched += 1;
         } else {
           // Remember definitive no-matches so the loading screen never retries them in a loop.
-          misses[film.id] = MATCH_VERSION;
+          misses[film.id] = MISS_VERSION;
         }
       } catch (cause) {
         if (controller.signal.aborted) return;

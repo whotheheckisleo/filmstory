@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   alternativeTitleMatches,
   buildTmdbMetadata,
@@ -6,6 +6,7 @@ import {
   matchTmdbFilm,
   matchTmdbTv,
   posterUrl,
+  resolveTmdbMetadata,
   type TmdbMovieDetails,
   type TmdbSearchResult,
 } from './tmdb';
@@ -164,6 +165,104 @@ describe('fallback matching', () => {
       languages: ['English'],
       matchVersion: 6,
     });
+  });
+});
+
+describe('resolveTmdbMetadata', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const requestUrl = (input: string | URL | Request): URL =>
+    new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+  const jsonResponse = (body: unknown): Response =>
+    new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  it('searches by release year first so a common title like House is found', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        calls.push(`${url.pathname}?${url.searchParams.toString()}`);
+        if (url.pathname.endsWith('/3/search/movie')) {
+          if (url.searchParams.get('year') === '1977') {
+            return jsonResponse({
+              results: [
+                {
+                  id: 25623,
+                  title: 'House',
+                  original_title: 'ハウス',
+                  release_date: '1977-08-26',
+                  poster_path: '/house.jpg',
+                  vote_count: 888,
+                  popularity: 4.05,
+                },
+              ],
+            });
+          }
+          return jsonResponse({ results: [] });
+        }
+        if (url.pathname.endsWith('/3/movie/25623')) {
+          return jsonResponse({
+            id: 25623,
+            title: 'House',
+            release_date: '1977-08-26',
+            runtime: 88,
+            genres: [{ id: 1, name: 'Horror' }],
+            credits: { cast: [], crew: [] },
+          });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }),
+    );
+
+    const metadata = await resolveTmdbMetadata({ title: 'House', year: 1977 });
+    expect(metadata).toMatchObject({ tmdbId: 25623, title: 'House', runtime: 88 });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain('/3/search/movie');
+    expect(calls[0]).toContain('year=1977');
+    expect(calls[1]).toContain('/3/movie/25623');
+  });
+
+  it('falls back to an unfiltered search when the year-filtered results do not match', async () => {
+    const searchYears: Array<string | null> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url.pathname.endsWith('/3/search/movie')) {
+          const year = url.searchParams.get('year');
+          searchYears.push(year);
+          if (year === '2019') return jsonResponse({ results: [] });
+          return jsonResponse({
+            results: [
+              {
+                id: 1,
+                title: 'Parasite',
+                original_title: '기생충',
+                release_date: '2019-05-30',
+                poster_path: '/parasite.jpg',
+                vote_count: 18000,
+              },
+            ],
+          });
+        }
+        if (url.pathname.endsWith('/3/movie/1')) {
+          return jsonResponse({
+            id: 1,
+            title: 'Parasite',
+            release_date: '2019-05-30',
+            credits: { cast: [], crew: [] },
+          });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }),
+    );
+
+    const metadata = await resolveTmdbMetadata({ title: 'Parasite', year: 2019 });
+    expect(metadata?.tmdbId).toBe(1);
+    expect(searchYears).toEqual(['2019', null]);
   });
 });
 

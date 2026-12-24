@@ -2190,6 +2190,470 @@ export function startNocturneApp(D) {
     filmWashCache.set(url, promise);
     return promise;
   }
+  const heroPixelCache = new Map();
+  const heroResolvedPixels = new Map();
+  const HERO_SCRIM_DARK = [8, 7, 18];
+  const HERO_SCRIM_LIGHT = [248, 245, 255];
+  const HERO_SCRIM_STOP_POS = [0, 0.42, 0.82, 1];
+
+  function heroClamp01(value) {
+    return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+  }
+  function srgbToLinear(value) {
+    const c = value / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  function luminanceOfRgb(r, g, b) {
+    return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+  }
+  function contrastRatioOf(l1, l2) {
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  function rgbToHsl(r, g, b) {
+    const rf = r / 255;
+    const gf = g / 255;
+    const bf = b / 255;
+    const max = Math.max(rf, gf, bf);
+    const min = Math.min(rf, gf, bf);
+    const l = (max + min) / 2;
+    const d = max - min;
+    if (!d) return [0, 0, l];
+    const sat = d / (1 - Math.abs(2 * l - 1));
+    return [washHueFromRgb(rf, gf, bf), sat, l];
+  }
+  const HERO_PIXEL_STORAGE_KEY = 'filmstory.heroPixels.v1';
+  function heroBase64Encode(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+  function heroBase64Decode(text) {
+    const binary = atob(text);
+    const out = new Uint8ClampedArray(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  }
+  function readHeroPixelStore() {
+    try {
+      const raw = localStorage.getItem(HERO_PIXEL_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+  let heroPixelStore = readHeroPixelStore();
+  function getStoredHeroPixels(url) {
+    const entry = heroPixelStore[url];
+    if (!entry || typeof entry.d !== 'string') return null;
+    try {
+      const data = heroBase64Decode(entry.d);
+      if (data.length !== 64 * 64 * 4) return null;
+      return { width: 64, height: 64, data, aspect: Number(entry.a) > 0 ? Number(entry.a) : 16 / 9 };
+    } catch (err) {
+      return null;
+    }
+  }
+  function storeHeroPixels(url, pixels) {
+    try {
+      heroPixelStore[url] = { a: pixels.aspect, d: heroBase64Encode(pixels.data) };
+      const keys = Object.keys(heroPixelStore);
+      if (keys.length > 12) {
+        for (let i = 0; i < keys.length - 12; i += 1) delete heroPixelStore[keys[i]];
+      }
+      localStorage.setItem(HERO_PIXEL_STORAGE_KEY, JSON.stringify(heroPixelStore));
+    } catch (err) {
+      /* Cache is best effort; analysis still works in memory. */
+    }
+  }
+  function heroImagePixels(url) {
+    if (!url) return Promise.resolve(null);
+    if (heroResolvedPixels.has(url)) return Promise.resolve(heroResolvedPixels.get(url));
+    const stored = getStoredHeroPixels(url);
+    if (stored) {
+      heroResolvedPixels.set(url, stored);
+      return Promise.resolve(stored);
+    }
+    if (heroPixelCache.has(url)) return heroPixelCache.get(url);
+    const promise = (async () => {
+      try {
+        const res = await fetch(url, { mode: 'cors', cache: 'no-store' });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        let source;
+        let aspect = 16 / 9;
+        if (typeof createImageBitmap === 'function') {
+          source = await createImageBitmap(blob);
+          aspect = source.width / Math.max(1, source.height);
+        } else {
+          const objectUrl = URL.createObjectURL(blob);
+          try {
+            source = await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = reject;
+              img.src = objectUrl;
+            });
+            aspect = source.naturalWidth / Math.max(1, source.naturalHeight);
+          } finally {
+            URL.revokeObjectURL(objectUrl);
+          }
+        }
+        const size = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.drawImage(source, 0, 0, size, size);
+        if (source && typeof source.close === 'function') source.close();
+        const data = ctx.getImageData(0, 0, size, size).data;
+        const pixels = { width: size, height: size, data, aspect: Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9 };
+        heroResolvedPixels.set(url, pixels);
+        storeHeroPixels(url, pixels);
+        return pixels;
+      } catch (err) {
+        return null;
+      }
+    })();
+    heroPixelCache.set(url, promise);
+    return promise;
+  }
+  function heroTextGeometry(profileHead, aspect) {
+    const heroRect = profileHead.getBoundingClientRect();
+    const boxW = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 1;
+    const boxH = Math.max(1, heroRect.height);
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    profileHead.querySelectorAll('.profile-main .profile-kicker, .profile-main h1, .profile-main .profile-bio, .profile-main .view-sub').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      left = Math.min(left, r.left);
+      top = Math.min(top, r.top);
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+    });
+    if (!Number.isFinite(left)) {
+      const mainEl = profileHead.querySelector('.profile-main');
+      if (mainEl) {
+        const r = mainEl.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          left = r.left; top = r.top; right = r.right; bottom = r.bottom;
+        }
+      }
+    }
+    if (!Number.isFinite(left)) {
+      left = heroRect.left;
+      right = heroRect.right;
+      top = heroRect.top + boxH * 0.45;
+      bottom = heroRect.bottom;
+    }
+    left -= 12;
+    right += 12;
+    top -= 12;
+    bottom += 12;
+    const imgW = Math.max(0.1, aspect || 16 / 9);
+    const scale = Math.max(boxW / imgW, boxH);
+    const renderedW = imgW * scale;
+    const renderedH = scale;
+    const offsetX = (boxW - renderedW) / 2;
+    const offsetY = (boxH - renderedH) / 2;
+    const x0 = heroClamp01((left - offsetX) / renderedW);
+    const x1 = heroClamp01((right - offsetX) / renderedW);
+    const y0 = heroClamp01((top - heroRect.top - offsetY) / renderedH);
+    const y1 = heroClamp01((bottom - heroRect.top - offsetY) / renderedH);
+    return {
+      x0: Math.min(x0, x1), x1: Math.max(x0, x1),
+      y0: Math.min(y0, y1), y1: Math.max(y0, y1),
+      renderedW, renderedH, offsetY, boxH,
+    };
+  }
+  function heroRegionSamples(pixels, geometry) {
+    const { width, data } = pixels;
+    const samples = [];
+    for (let y = 0; y < width; y += 1) {
+      const v = (y + 0.5) / width;
+      for (let x = 0; x < width; x += 1) {
+        const u = (x + 0.5) / width;
+        if (u < geometry.x0 || u > geometry.x1 || v < geometry.y0 || v > geometry.y1) continue;
+        const idx = (y * width + x) * 4;
+        const yFrac = heroClamp01((v * geometry.renderedH + geometry.offsetY) / geometry.boxH);
+        samples.push({
+          r: data[idx] * 0.82,
+          g: data[idx + 1] * 0.82,
+          b: data[idx + 2] * 0.82,
+          yFrac,
+        });
+      }
+    }
+    if (samples.length < 16) {
+      samples.length = 0;
+      for (let y = 0; y < width; y += 1) {
+        const yFrac = heroClamp01((((y + 0.5) / width) * geometry.renderedH + geometry.offsetY) / geometry.boxH);
+        for (let x = 0; x < width; x += 1) {
+          const idx = (y * width + x) * 4;
+          samples.push({ r: data[idx] * 0.82, g: data[idx + 1] * 0.82, b: data[idx + 2] * 0.82, yFrac });
+        }
+      }
+    }
+    return samples;
+  }
+  function heroDominantTint(pixels) {
+    const data = pixels.data;
+    const buckets = Array.from({ length: 24 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const rf = data[i] / 255;
+      const gf = data[i + 1] / 255;
+      const bf = data[i + 2] / 255;
+      const max = Math.max(rf, gf, bf);
+      const min = Math.min(rf, gf, bf);
+      const l = (max + min) / 2;
+      const d = max - min;
+      if (l < 0.06 || l > 0.94 || d < 0.035) continue;
+      const sat = d / (1 - Math.abs(2 * l - 1));
+      if (sat < 0.07) continue;
+      const hue = washHueFromRgb(rf, gf, bf);
+      const bucket = buckets[Math.min(23, Math.floor(hue * 24))];
+      const weight = sat * (1 - Math.abs(l - 0.48) * 0.9);
+      if (weight <= 0) continue;
+      bucket.w += weight;
+      bucket.r += rf * weight;
+      bucket.g += gf * weight;
+      bucket.b += bf * weight;
+      total += weight;
+    }
+    if (total <= 0) return { hue: 0.72, sat: 0.1, neutral: true };
+    let best = buckets[0];
+    for (const bucket of buckets) if (bucket.w > best.w) best = bucket;
+    if (!best.w) return { hue: 0.72, sat: 0.1, neutral: true };
+    const [h, sat] = rgbToHsl((best.r / best.w) * 255, (best.g / best.w) * 255, (best.b / best.w) * 255);
+    return { hue: h, sat, neutral: false };
+  }
+  function heroScrimAlpha(yFrac, stops) {
+    for (let i = 1; i < HERO_SCRIM_STOP_POS.length; i += 1) {
+      if (yFrac <= HERO_SCRIM_STOP_POS[i]) {
+        const t = (yFrac - HERO_SCRIM_STOP_POS[i - 1]) / (HERO_SCRIM_STOP_POS[i] - HERO_SCRIM_STOP_POS[i - 1]);
+        return stops[i - 1] + (stops[i] - stops[i - 1]) * t;
+      }
+    }
+    return stops[stops.length - 1];
+  }
+  function heroCompositeLum(sample, scrimRgb, alpha) {
+    const r = sample.r * (1 - alpha) + scrimRgb[0] * alpha;
+    const g = sample.g * (1 - alpha) + scrimRgb[1] * alpha;
+    const b = sample.b * (1 - alpha) + scrimRgb[2] * alpha;
+    return luminanceOfRgb(r, g, b);
+  }
+  function heroScrimGradient(rgb, stops) {
+    return `linear-gradient(180deg, rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${stops[0].toFixed(3)}) 0%, rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${stops[1].toFixed(3)}) 42%, rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${stops[2].toFixed(3)}) 82%, rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${stops[3].toFixed(3)}) 100%)`;
+  }
+  function heroPaletteColor(hue, sat, lightness) {
+    const [r, g, b] = hslToRgb(hue, heroClamp01(sat), heroClamp01(lightness));
+    return { css: `rgb(${r}, ${g}, ${b})`, lum: luminanceOfRgb(r, g, b), L: lightness };
+  }
+  function solveHeroLightText(hue, sat, bgLum, targets) {
+    const find = (startL, roleSat, minContrast) => {
+      for (let L = startL; L <= 0.996; L += 0.004) {
+        const col = heroPaletteColor(hue, roleSat, L);
+        if (contrastRatioOf(col.lum, bgLum) >= minContrast) return col;
+      }
+      return null;
+    };
+    const title = find(0.88, sat, targets.title);
+    if (!title) return null;
+    const secondary = find(0.83, sat * 0.85, targets.secondary);
+    if (!secondary) return null;
+    const muted = find(0.78, sat * 0.7, targets.muted);
+    if (!muted) return null;
+    const tL = Math.max(title.L, secondary.L, muted.L);
+    const sL = Math.min(tL, Math.max(secondary.L, muted.L));
+    const mL = Math.min(sL, muted.L);
+    const tCol = heroPaletteColor(hue, sat, tL);
+    const sCol = heroPaletteColor(hue, sat * 0.85, sL);
+    const mCol = heroPaletteColor(hue, sat * 0.7, mL);
+    if (contrastRatioOf(tCol.lum, bgLum) < targets.title || contrastRatioOf(sCol.lum, bgLum) < targets.secondary || contrastRatioOf(mCol.lum, bgLum) < targets.muted) return null;
+    return { title: tCol.css, secondary: sCol.css, muted: mCol.css };
+  }
+  function solveHeroDarkText(hue, sat, bgLum, targets) {
+    const find = (startL, roleSat, minContrast) => {
+      for (let L = startL; L >= 0.004; L -= 0.004) {
+        const col = heroPaletteColor(hue, roleSat, L);
+        if (contrastRatioOf(bgLum, col.lum) >= minContrast) return col;
+      }
+      return null;
+    };
+    const title = find(0.16, sat, targets.title);
+    if (!title) return null;
+    const secondary = find(0.24, sat * 0.85, targets.secondary);
+    if (!secondary) return null;
+    const muted = find(0.34, sat * 0.7, targets.muted);
+    if (!muted) return null;
+    const tL = Math.min(title.L, secondary.L, muted.L);
+    const sL = Math.max(tL, Math.min(secondary.L, muted.L));
+    const mL = Math.max(sL, muted.L);
+    const tCol = heroPaletteColor(hue, sat, tL);
+    const sCol = heroPaletteColor(hue, sat * 0.85, sL);
+    const mCol = heroPaletteColor(hue, sat * 0.7, mL);
+    if (contrastRatioOf(bgLum, tCol.lum) < targets.title || contrastRatioOf(bgLum, sCol.lum) < targets.secondary || contrastRatioOf(bgLum, mCol.lum) < targets.muted) return null;
+    return { title: tCol.css, secondary: sCol.css, muted: mCol.css };
+  }
+  function solveHeroTheme(pixels, geometry, samples) {
+    if (!samples.length) return null;
+    const tint = heroDominantTint(pixels);
+    const tintSat = tint.neutral ? 0.16 : Math.max(0.38, Math.min(0.72, tint.sat * 1.45));
+    const rawLums = samples.map((s) => luminanceOfRgb(s.r, s.g, s.b)).sort((a, b) => a - b);
+    const pickLum = (q) => rawLums[Math.min(rawLums.length - 1, Math.floor(rawLums.length * q))] || 0;
+    const median = pickLum(0.5);
+    const lowerQuartile = pickLum(0.25);
+    // Only switch to dark text when the text area is bright throughout, not just on average.
+    const lightText = !(median > 0.46 && lowerQuartile > 0.22);
+    const mode = lightText ? 'light' : 'dark';
+    const scrimRgb = lightText ? HERO_SCRIM_DARK : HERO_SCRIM_LIGHT;
+    const defaultStops = lightText ? [0.14, 0.42, 0.84, 0.94] : [0.1, 0.37, 0.8, 0.92];
+    let stops = defaultStops.slice();
+    const maxStops = [0.82, 0.9, 0.96, 0.97];
+    const targets = { title: 4.6, secondary: 4.8, muted: 4.6 };
+    const boostStops = (values) => values.map((a, i) => Math.min(maxStops[i], a + (i === 0 ? 0.08 : i === 1 ? 0.07 : i === 2 ? 0.04 : 0.02)));
+    if (lightText) {
+      const worstLight = (values) => {
+        let worst = 0;
+        for (const s of samples) worst = Math.max(worst, heroCompositeLum(s, scrimRgb, heroScrimAlpha(s.yFrac, values)));
+        return worst;
+      };
+      const colors = solveHeroLightText(tint.hue, tintSat, worstLight(stops), targets);
+      if (colors) {
+        return {
+          mode,
+          scrim: 'dark',
+          title: colors.title,
+          secondary: colors.secondary,
+          muted: colors.muted,
+          scrimImage: heroScrimGradient(scrimRgb, stops),
+        };
+      }
+      // Keep the backdrop at its normal brightness: solve text tint against a strengthened scrim,
+      // but render the default scrim and let a soft text shadow handle the bright spots behind it.
+      let shadowStops = stops.slice();
+      let shadowColors = null;
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        shadowStops = boostStops(shadowStops);
+        shadowColors = solveHeroLightText(tint.hue, tintSat, worstLight(shadowStops), targets);
+        if (shadowColors) break;
+      }
+      if (!shadowColors) return null;
+      return {
+        mode,
+        scrim: 'dark',
+        title: shadowColors.title,
+        secondary: shadowColors.secondary,
+        muted: shadowColors.muted,
+        scrimImage: heroScrimGradient(scrimRgb, defaultStops),
+        shadow: true,
+      };
+    }
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      let worst = 1;
+      for (const s of samples) {
+        const lum = heroCompositeLum(s, scrimRgb, heroScrimAlpha(s.yFrac, stops));
+        if (lum < worst) worst = lum;
+      }
+      const colors = solveHeroDarkText(tint.hue, tintSat, worst, targets);
+      if (colors) {
+        return {
+          mode,
+          scrim: 'light',
+          title: colors.title,
+          secondary: colors.secondary,
+          muted: colors.muted,
+          scrimImage: heroScrimGradient(scrimRgb, stops),
+        };
+      }
+      stops = boostStops(stops);
+    }
+    return null;
+  }
+  function resetHeroTheme(profileHead) {
+    if (!profileHead) return;
+    delete profileHead.dataset.heroMode;
+    profileHead.classList.remove('hero-text-shadow');
+    profileHead.style.removeProperty('--hero-title');
+    profileHead.style.removeProperty('--hero-secondary');
+    profileHead.style.removeProperty('--hero-muted');
+    const darkScrim = profileHead.querySelector(':scope > .hero-backdrop > .hero-scrim-dark');
+    const lightScrim = profileHead.querySelector(':scope > .hero-backdrop > .hero-scrim-light');
+    if (darkScrim) {
+      darkScrim.style.backgroundImage = '';
+      darkScrim.classList.add('is-active');
+    }
+    if (lightScrim) {
+      lightScrim.style.backgroundImage = '';
+      lightScrim.classList.remove('is-active');
+    }
+  }
+  function applyHeroTheme(profileHead, theme) {
+    if (!profileHead || !theme) return;
+    profileHead.dataset.heroMode = theme.mode;
+    profileHead.classList.toggle('hero-text-shadow', Boolean(theme.shadow));
+    profileHead.style.setProperty('--hero-title', theme.title);
+    profileHead.style.setProperty('--hero-secondary', theme.secondary);
+    profileHead.style.setProperty('--hero-muted', theme.muted);
+    const darkScrim = profileHead.querySelector(':scope > .hero-backdrop > .hero-scrim-dark');
+    const lightScrim = profileHead.querySelector(':scope > .hero-backdrop > .hero-scrim-light');
+    if (darkScrim) {
+      if (theme.scrim === 'dark') darkScrim.style.backgroundImage = theme.scrimImage;
+      darkScrim.classList.toggle('is-active', theme.scrim === 'dark');
+    }
+    if (lightScrim) {
+      if (theme.scrim === 'light') lightScrim.style.backgroundImage = theme.scrimImage;
+      lightScrim.classList.toggle('is-active', theme.scrim === 'light');
+    }
+  }
+  function updateHeroTheme(film, profileHead, token) {
+    if (!profileHead) return;
+    const url = film ? (film.backdrop || film.posterLarge || film.poster || '') : '';
+    if (!url) {
+      resetHeroTheme(profileHead);
+      return;
+    }
+    const applyPixels = (pixels) => {
+      if (token !== heroBackdropToken) return false;
+      const currentHead = $('#main > .profile-head');
+      if (currentHead !== profileHead) return false;
+      if (!pixels) {
+        resetHeroTheme(profileHead);
+        return true;
+      }
+      const geometry = heroTextGeometry(profileHead, pixels.aspect);
+      const samples = heroRegionSamples(pixels, geometry);
+      const theme = solveHeroTheme(pixels, geometry, samples);
+      if (token !== heroBackdropToken) return false;
+      if (theme) applyHeroTheme(profileHead, theme);
+      else resetHeroTheme(profileHead);
+      return true;
+    };
+    if (heroResolvedPixels.has(url)) {
+      applyPixels(heroResolvedPixels.get(url));
+      return;
+    }
+    resetHeroTheme(profileHead);
+    heroImagePixels(url).then((pixels) => { applyPixels(pixels); });
+  }
+  function prefetchHeroThemeImages(scope) {
+    if (!scope || !scope.isAll) return;
+    for (const fav of favouriteFilms()) {
+      const url = fav.backdrop || fav.posterLarge || fav.poster || '';
+      if (url) void heroImagePixels(url);
+    }
+  }
   function fallbackWashForId(id) {
     const text = String(id || 'film');
     let hash = 2166136261;
@@ -2291,6 +2755,7 @@ export function startNocturneApp(D) {
     }
     main.dataset.splashFilm = film.id;
     main.style.setProperty('--splash-rgb', fallbackWashForId(film.id));
+    updateHeroTheme(film, profileHead, token);
     applyFilmWash(film, (rgb) => {
       if (token !== heroBackdropToken) return;
       if (rgb) main.style.setProperty('--splash-rgb', rgb);
@@ -2458,6 +2923,7 @@ export function startNocturneApp(D) {
       const profileHead = main.querySelector(':scope > .profile-head');
       if (profileHead) profileHead.querySelectorAll(':scope > .backdrop-note').forEach((node) => node.remove());
     }
+    prefetchHeroThemeImages(scope);
     const used = new Set();
     if (scope.isAll) {
       for (const fav of favouriteFilms()) {
@@ -2634,7 +3100,7 @@ export function startNocturneApp(D) {
     const heroFilm = scope.isAll ? (selectedFav || (profile.favoriteFilms || [])[0] || null) : scopeHeroFilm;
     const heroBg = heroFilm ? (heroFilm.backdrop || heroFilm.posterLarge || heroFilm.poster || '') : '';
     const heroStyle = heroBg ? ` style="--hero-bg:url('${heroBg}')"` : '';
-    const heroBackdropHtml = `<div class="hero-backdrop" aria-hidden="true"><div class="hero-backdrop-layer is-active"${heroBg ? ` style="background-image:url('${heroBg}')"` : ''}></div><div class="hero-backdrop-layer"></div></div>`;
+    const heroBackdropHtml = `<div class="hero-backdrop" aria-hidden="true"><div class="hero-backdrop-layer is-active"${heroBg ? ` style="background-image:url('${heroBg}')"` : ''}></div><div class="hero-backdrop-layer"></div><div class="hero-scrim hero-scrim-dark is-active"></div><div class="hero-scrim hero-scrim-light"></div></div>`;
     const headHtml = (profile.givenName || profile.username)
       ? `<header class="profile-head${favoritesHtml ? '' : ' profile-head--solo'}"${heroStyle}>${heroBackdropHtml}<div class="profile-main">${scope.isAll && kickerParts ? `<p class="profile-kicker">${esc(kickerParts)}</p>` : ''}<h1>${esc(profileTitle)}</h1>${scope.isAll && profile.bio ? `<p class="profile-bio">"${esc(profile.bio)}"</p>` : ''}</div>${favoritesHtml}</header>`
       : viewHead(title);

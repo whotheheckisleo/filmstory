@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { enrichWatchlist, missingWatchlistTmdbFilms } from '../data/enrich';
 import { buildLegacyData } from '../data/legacy';
 import type { Library } from '../data/types';
@@ -12,6 +12,18 @@ interface WatchlistJob {
   current?: string;
   message?: string;
 }
+
+const NAV_ITEMS = [
+  ['all', 'All time'],
+  ['year', 'By year'],
+  ['films', 'Films'],
+  ['directors', 'Directors'],
+  ['cast', 'Cast'],
+  ['calendar', 'Calendar'],
+  ['ratings', 'Ratings'],
+  ['world', 'World'],
+  ['watchlist', 'Watchlist'],
+] as const;
 
 interface NocturneApi {
   setWatchlistJob: (job: WatchlistJob | null) => void;
@@ -32,6 +44,29 @@ export default function Explorer({
   const started = useRef(false);
   const onLibraryChangeRef = useRef(onLibraryChange);
   onLibraryChangeRef.current = onLibraryChange;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        menuToggleRef.current?.focus();
+      }
+    };
+    const desktop = window.matchMedia('(min-width: 761px)');
+    const onMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    desktop.addEventListener('change', onMediaChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      desktop.removeEventListener('change', onMediaChange);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (started.current) return;
@@ -104,41 +139,86 @@ export default function Explorer({
 
       <header className="app-header">
         <div className="header-inner">
-          <a className="brand" href="#all" data-action="home" aria-label="Filmstory, All time">
+          <a
+            className="brand"
+            href="#all"
+            data-action="home"
+            aria-label="Filmstory, All time"
+            onClick={() => setMenuOpen(false)}
+          >
             <span className="brand-name">Filmstory</span>
           </a>
           <nav className="main-nav" aria-label="Views">
-            <button type="button" className="nav-tab" data-action="mode" data-mode="all">
-              All time
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="year">
-              By year
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="films">
-              Films
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="directors">
-              Directors
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="cast">
-              Cast
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="calendar">
-              Calendar
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="ratings">
-              Ratings
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="world">
-              World
-            </button>
-            <button type="button" className="nav-tab" data-action="mode" data-mode="watchlist">
-              Watchlist
-            </button>
+            {NAV_ITEMS.map(([mode, label]) => (
+              <button key={mode} type="button" className="nav-tab" data-action="mode" data-mode={mode}>
+                {label}
+              </button>
+            ))}
           </nav>
           <div className="header-tools">
             <div className="scope-control" id="scopeControl" />
             <LibraryImportButton library={library} />
+          </div>
+          <button
+            ref={menuToggleRef}
+            type="button"
+            className="mobile-menu-toggle"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            aria-controls="mobileMenu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? (
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path
+                  d="M4 4l12 12M16 4L4 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path
+                  d="M3 5h14M3 10h14M3 15h14"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            )}
+          </button>
+          <div className={`mobile-menu-layer${menuOpen ? ' is-open' : ''}`}>
+            <div
+              className="mobile-menu-scrim"
+              aria-hidden="true"
+              onClick={() => setMenuOpen(false)}
+            />
+            <nav className="mobile-menu" id="mobileMenu" aria-label="Views">
+              <div className="mobile-menu-list">
+                {NAV_ITEMS.map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="nav-tab mobile-nav-tab"
+                    data-action="mode"
+                    data-mode={mode}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="mobile-menu-foot">
+                <LibraryImportButton
+                  library={library}
+                  className="mobile-menu-import"
+                  onOpen={() => setMenuOpen(false)}
+                />
+              </div>
+            </nav>
           </div>
         </div>
       </header>

@@ -72,10 +72,7 @@ function ExportGuide({ onClose }: { onClose: () => void }) {
             <span className="guide-num">4</span>
             <div>
               <strong>Bring that ZIP back here.</strong>
-              <p>
-                No need to unzip it — the CSV files inside (<code>watched.csv</code>,{' '}
-                <code>diary.csv</code>) work too.
-              </p>
+              <p>No need to unzip it — drop the ZIP as it is.</p>
             </div>
           </li>
         </ol>
@@ -144,7 +141,7 @@ export default function Landing({ onFiles, error }: LandingProps) {
             }}
           />
           <span className="drop-title">Drop your Letterboxd export</span>
-          <span className="drop-or">ZIP from Letterboxd, or the CSVs inside it</span>
+          <span className="drop-or">ZIP from Letterboxd</span>
           <span className="primary-button" aria-hidden="true">
             Choose ZIP
           </span>

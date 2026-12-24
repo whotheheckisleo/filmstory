@@ -66,7 +66,7 @@ describe('TMDb enrichment targets', () => {
         film('watch-missing', { watchlist: true }),
       ],
       tmdbByFilm: { 'watched-done': complete(1) },
-      tmdbMisses: { 'watched-miss': 6 },
+      tmdbMisses: { 'watched-miss': 7 },
     });
 
     expect(hasCompleteMetadata(complete(1))).toBe(true);
@@ -89,10 +89,10 @@ describe('TMDb enrichment targets', () => {
     expect(missingWatchlistTmdbFilms(lib).map((item) => item.id)).toEqual(['watch-new']);
   });
 
-  it('retries a film once the match version changes', () => {
+  it('retries films missed by an older matcher version', () => {
     const lib = library({
       films: [film('watch-miss', { watchlist: true })],
-      tmdbMisses: { 'watch-miss': 5 },
+      tmdbMisses: { 'watch-miss': 6 },
     });
     expect(missingWatchlistTmdbFilms(lib).map((item) => item.id)).toEqual(['watch-miss']);
   });

@@ -5,7 +5,15 @@ import { exportDataFromFiles } from '../data/import/files';
 import { saveLibrary } from '../data/storage';
 import type { Library } from '../data/types';
 
-export default function LibraryImportButton({ library }: { library: Library }) {
+export default function LibraryImportButton({
+  library,
+  className = '',
+  onOpen,
+}: {
+  library: Library;
+  className?: string;
+  onOpen?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -59,7 +67,7 @@ export default function LibraryImportButton({ library }: { library: Library }) {
       setError(
         cause instanceof LetterboxdImportError
           ? cause.message
-          : 'The export could not be read. Check that it is the ZIP or CSV from Letterboxd.',
+          : 'The export could not be read. Check that it is the ZIP from Letterboxd.',
       );
     }
   }
@@ -68,11 +76,12 @@ export default function LibraryImportButton({ library }: { library: Library }) {
     <>
       <button
         type="button"
-        className="data-link"
+        className={className ? `data-link ${className}` : 'data-link'}
         onClick={() => {
           setMessage(null);
           setError(null);
           setOpen(true);
+          onOpen?.();
         }}
       >
         Import
@@ -93,14 +102,15 @@ export default function LibraryImportButton({ library }: { library: Library }) {
                 aria-labelledby="import-title"
               >
                 <header className="import-head">
-                  <h2 id="import-title">Import Letterboxd export</h2>
+                  <h2 id="import-title">Import from Letterboxd</h2>
                   <button type="button" className="import-close" onClick={close} disabled={busy}>
                     Close
                   </button>
                 </header>
                 <p className="import-copy">
-                  Drop the ZIP from Letterboxd, or the CSV files from inside it. Current library:{' '}
-                  {watchedCount} watched films.
+                  Drop the ZIP from Letterboxd containing your film dataset below.
+                  <br />
+                  Current library: {watchedCount} watched films.
                 </p>
 
                 <label
@@ -131,10 +141,7 @@ export default function LibraryImportButton({ library }: { library: Library }) {
                     }}
                   />
                   <span className="import-drop-title">
-                    {busy ? 'Reading export…' : 'Drop your Letterboxd export here'}
-                  </span>
-                  <span className="import-drop-sub">
-                    ZIP from Letterboxd, or CSV files from inside it
+                    {busy ? 'Reading export…' : 'Drop your Letterboxd dataset here'}
                   </span>
                   <span className="primary-button" aria-hidden="true">
                     Choose files
@@ -151,11 +158,6 @@ export default function LibraryImportButton({ library }: { library: Library }) {
                     {message}
                   </p>
                 ) : null}
-
-                <p className="import-note">
-                  The library saved in this browser is replaced. Existing TMDb matches for films still
-                  present are kept.
-                </p>
               </section>
             </div>,
             document.body,

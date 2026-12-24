@@ -174,13 +174,14 @@ export async function verifyTmdbKey(signal?: AbortSignal): Promise<void> {
 
 export async function searchMovies(
   title: string,
-  _year: number | null,
+  year: number | null,
   signal?: AbortSignal,
 ): Promise<TmdbSearchResult[]> {
   const data = await tmdbRequest<TmdbSearchResponse>(
     '/3/search/movie',
     {
       query: title,
+      year: year !== null ? String(year) : null,
       include_adult: 'false',
       language: 'en-US',
       page: '1',
@@ -494,35 +495,42 @@ export async function resolveTmdbMetadata(
     if (shortened && shortened !== film.title) queries.push(shortened);
   }
 
-  for (const query of queries) {
-    const filmQuery = query === film.title ? film : { title: query, year: film.year };
-    const results = await searchMovies(query, film.year, signal);
-    let match = matchTmdbFilm(filmQuery, results);
-
-    if (!match) {
-      const candidates = results
-        .slice()
-        .sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))
-        .slice(0, 4);
-      for (const candidate of candidates) {
-        const releaseYear = candidate.release_date ? Number(candidate.release_date.slice(0, 4)) : null;
-        if (film.year !== null && releaseYear !== null && Math.abs(releaseYear - film.year) > 1) continue;
-        try {
-          const alternativeTitles = await fetchAlternativeTitles(candidate.id, signal);
-          if (alternativeTitleMatches(film.title, alternativeTitles)) {
-            match = candidate;
-            break;
-          }
-        } catch (cause) {
-          if (cause instanceof TmdbError && cause.status === 404) continue;
-          if (signal?.aborted) throw cause;
-        }
+  const matchWithAlternatives = async (
+    filmQuery: { title: string; year: number | null },
+    results: TmdbSearchResult[],
+  ): Promise<TmdbSearchResult | null> => {
+    const direct = matchTmdbFilm(filmQuery, results);
+    if (direct) return direct;
+    const candidates = results
+      .slice()
+      .sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))
+      .slice(0, 4);
+    for (const candidate of candidates) {
+      const releaseYear = candidate.release_date ? Number(candidate.release_date.slice(0, 4)) : null;
+      if (filmQuery.year !== null && releaseYear !== null && Math.abs(releaseYear - filmQuery.year) > 1) continue;
+      try {
+        const alternativeTitles = await fetchAlternativeTitles(candidate.id, signal);
+        if (alternativeTitleMatches(filmQuery.title, alternativeTitles)) return candidate;
+      } catch (cause) {
+        if (cause instanceof TmdbError && cause.status === 404) continue;
+        if (signal?.aborted) throw cause;
       }
     }
+    return null;
+  };
 
-    if (match) {
-      const details = await fetchMovieDetails(match.id, signal);
-      return buildTmdbMetadata(match, details);
+  for (const query of queries) {
+    const filmQuery = query === film.title ? film : { title: query, year: film.year };
+    // Search with the release year first so common titles (e.g. "House") are not buried
+    // beyond page 1. Fall back to an unfiltered search when TMDb's release year differs.
+    const yearFilters: Array<number | null> = film.year !== null ? [film.year, null] : [null];
+    for (const yearFilter of yearFilters) {
+      const results = await searchMovies(query, yearFilter, signal);
+      const match = await matchWithAlternatives(filmQuery, results);
+      if (match) {
+        const details = await fetchMovieDetails(match.id, signal);
+        return buildTmdbMetadata(match, details);
+      }
     }
   }
 

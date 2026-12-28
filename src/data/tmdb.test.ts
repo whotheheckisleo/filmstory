@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TmdbMetadata } from './types';
 import {
   alternativeTitleMatches,
   buildTmdbMetadata,
   buildTmdbMetadataFromTv,
+  fetchCastCharactersForMetadata,
   matchTmdbFilm,
   matchTmdbTv,
   posterUrl,
@@ -154,7 +156,10 @@ describe('fallback matching', () => {
       production_countries: [{ name: 'United States' }],
       spoken_languages: [{ english_name: 'English' }],
       created_by: [{ name: 'Coodie Simmons' }, { name: 'Chike Ozah' }],
-      credits: { cast: [{ name: 'Kanye West', order: 0 }], crew: [] },
+      credits: {
+        cast: [{ name: 'Kanye West', order: 0, character: 'Self (archive footage)' }],
+        crew: [],
+      },
     });
     expect(metadata).toMatchObject({
       title: 'jeen-yuhs: A Kanye Trilogy',
@@ -163,20 +168,44 @@ describe('fallback matching', () => {
       genres: ['Documentary'],
       countries: ['United States'],
       languages: ['English'],
+      castCharacters: { 'Kanye West': 'Self (archive footage)' },
+      mediaType: 'tv',
       matchVersion: 6,
     });
   });
+});
+
+const requestUrl = (input: string | URL | Request): URL =>
+  new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+const jsonResponse = (body: unknown): Response =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+const baseMetadata = (overrides: Partial<TmdbMetadata> = {}): TmdbMetadata => ({
+  tmdbId: 1,
+  title: 'Parasite',
+  releaseDate: '2019-05-30',
+  posterPath: '/parasite.jpg',
+  backdropPath: null,
+  runtime: 133,
+  genres: ['Thriller', 'Drama'],
+  directors: ['Bong Joon-ho'],
+  cast: ['Song Kang-ho', 'Choi Woo-shik'],
+  countries: ['South Korea'],
+  languages: ['Korean'],
+  originalLanguage: 'ko',
+  popularity: 50,
+  voteAverage: 8.5,
+  voteCount: 18000,
+  matchedTitle: 'Parasite',
+  matchedYear: 2019,
+  matchVersion: 6,
+  ...overrides,
 });
 
 describe('resolveTmdbMetadata', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-
-  const requestUrl = (input: string | URL | Request): URL =>
-    new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-  const jsonResponse = (body: unknown): Response =>
-    new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
   it('searches by release year first so a common title like House is found', async () => {
     const calls: string[] = [];
@@ -266,6 +295,100 @@ describe('resolveTmdbMetadata', () => {
   });
 });
 
+describe('fetchCastCharactersForMetadata', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns cached cast characters without a request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const cached = { 'Song Kang-ho': 'Kim Ki-taek' };
+    const result = await fetchCastCharactersForMetadata(
+      baseMetadata({ castCharacters: cached }),
+    );
+    expect(result).toBe(cached);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refreshes legacy movie metadata from the movie endpoint', async () => {
+    const paths: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        paths.push(url.pathname);
+        if (url.pathname.endsWith('/3/movie/1')) {
+          return jsonResponse({
+            id: 1,
+            title: 'Parasite',
+            original_title: '기생충',
+            release_date: '2019-05-30',
+            credits: {
+              cast: [
+                { name: 'Song Kang-ho', order: 0, character: 'Kim Ki-taek' },
+                { name: 'Choi Woo-shik', order: 1, character: 'Kim Ki-woo' },
+              ],
+              crew: [],
+            },
+          });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }),
+    );
+
+    const result = await fetchCastCharactersForMetadata(baseMetadata());
+    expect(result).toEqual({
+      'Song Kang-ho': 'Kim Ki-taek',
+      'Choi Woo-shik': 'Kim Ki-woo',
+    });
+    expect(paths).toEqual(['/api/tmdb/3/movie/1']);
+  });
+
+  it('falls back to the TV endpoint for legacy TV metadata', async () => {
+    const paths: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        paths.push(url.pathname);
+        if (url.pathname.endsWith('/3/movie/155094')) {
+          return new Response('', { status: 404 });
+        }
+        if (url.pathname.endsWith('/3/tv/155094')) {
+          return jsonResponse({
+            id: 155094,
+            name: 'jeen-yuhs: A Kanye Trilogy',
+            first_air_date: '2022-02-16',
+            credits: {
+              cast: [
+                { name: 'Ye', order: 0, character: 'Self (archive footage)' },
+                { name: 'Coodie Simmons', order: 1, character: 'Self - Narrator (voice)' },
+              ],
+              crew: [],
+            },
+          });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }),
+    );
+
+    const result = await fetchCastCharactersForMetadata(
+      baseMetadata({
+        tmdbId: 155094,
+        title: 'jeen-yuhs: A Kanye Trilogy',
+        matchedTitle: 'jeen-yuhs: A Kanye Trilogy',
+        cast: ['Ye', 'Coodie Simmons'],
+      }),
+    );
+    expect(result).toEqual({
+      Ye: 'Self (archive footage)',
+      'Coodie Simmons': 'Self - Narrator (voice)',
+    });
+    expect(paths).toEqual(['/api/tmdb/3/movie/155094', '/api/tmdb/3/tv/155094']);
+  });
+});
+
 describe('buildTmdbMetadata', () => {
   it('maps credits, places and artwork into the stored shape', () => {
     const details: TmdbMovieDetails = {
@@ -293,8 +416,8 @@ describe('buildTmdbMetadata', () => {
           { name: 'DP Name', job: 'Director of Photography' },
         ],
         cast: [
-          { name: 'Song Kang-ho', order: 0 },
-          { name: 'Choi Woo-shik', order: 1 },
+          { name: 'Song Kang-ho', order: 0, character: 'Kim Ki-taek' },
+          { name: 'Choi Woo-shik', order: 1, character: 'Kim Ki-woo' },
         ],
       },
     };
@@ -311,6 +434,8 @@ describe('buildTmdbMetadata', () => {
       cinematographers: ['DP Name'],
       studios: ['Barunson E&A'],
       cast: ['Song Kang-ho', 'Choi Woo-shik'],
+      castCharacters: { 'Song Kang-ho': 'Kim Ki-taek', 'Choi Woo-shik': 'Kim Ki-woo' },
+      mediaType: 'movie',
       countries: ['South Korea'],
       languages: ['Korean'],
       posterPath: '/parasite.jpg',

@@ -92,6 +92,7 @@ interface LegacyFilm {
   country: string;
   language: string;
   cast: string[];
+  castCharacters?: Record<string, string>;
   writers: string[];
   composers: string[];
   cinematographers: string[];
@@ -107,7 +108,11 @@ interface LegacyFilm {
   voteCount: number | null;
   dated: boolean;
   firstWatched: string | null;
+  firstWatchedLoggedDate: string | null;
+  firstWatchedRow: number;
   lastWatched: string | null;
+  lastWatchedLoggedDate: string | null;
+  lastWatchedRow: number;
   watchCount: number;
   countries: string[];
   languages: string[];
@@ -119,8 +124,19 @@ interface LegacyDiaryEntry {
   key: string;
   filmId: string;
   date: string;
+  loggedDate: string;
+  row: number;
   rewatch: boolean;
   review: boolean;
+}
+
+function compareDiaryEntries(a: LegacyDiaryEntry, b: LegacyDiaryEntry): number {
+  return (
+    a.date.localeCompare(b.date) ||
+    a.loggedDate.localeCompare(b.loggedDate) ||
+    a.row - b.row ||
+    a.filmId.localeCompare(b.filmId)
+  );
 }
 
 interface LegacyScope {
@@ -177,7 +193,15 @@ export function buildLegacyData(library: Library) {
   const legacyFilms: LegacyFilm[] = watched.map((film: LibraryFilm) => {
     const filmEntries = (entriesByFilm.get(film.id) ?? [])
       .slice()
-      .sort((a, b) => a.watchedDate.localeCompare(b.watchedDate));
+      .sort(
+        (a, b) =>
+          a.watchedDate.localeCompare(b.watchedDate) ||
+          a.loggedDate.localeCompare(b.loggedDate) ||
+          a.sourceRow - b.sourceRow ||
+          a.filmId.localeCompare(b.filmId),
+      );
+    const firstEntry = filmEntries[0];
+    const lastEntry = filmEntries[filmEntries.length - 1];
     const meta = library.tmdbByFilm?.[film.id];
     return {
       id: film.id,
@@ -192,6 +216,7 @@ export function buildLegacyData(library: Library) {
       countries: meta?.countries ?? [],
       languages: meta?.languages ?? [],
       cast: meta?.cast ?? [],
+      castCharacters: meta?.castCharacters,
       writers: meta?.writers ?? [],
       composers: meta?.composers ?? [],
       cinematographers: meta?.cinematographers ?? [],
@@ -206,8 +231,12 @@ export function buildLegacyData(library: Library) {
       voteAverage: meta?.voteAverage ?? null,
       voteCount: meta?.voteCount ?? null,
       dated: filmEntries.length > 0,
-      firstWatched: filmEntries[0]?.watchedDate ?? null,
-      lastWatched: filmEntries[filmEntries.length - 1]?.watchedDate ?? null,
+      firstWatched: firstEntry?.watchedDate ?? null,
+      firstWatchedLoggedDate: firstEntry?.loggedDate ?? null,
+      firstWatchedRow: firstEntry?.sourceRow ?? 0,
+      lastWatched: lastEntry?.watchedDate ?? null,
+      lastWatchedLoggedDate: lastEntry?.loggedDate ?? null,
+      lastWatchedRow: lastEntry?.sourceRow ?? 0,
       watchCount: filmEntries.length,
       filmUri: film.filmUri,
       watchlistDate: film.watchlistDate,
@@ -231,6 +260,7 @@ export function buildLegacyData(library: Library) {
         countries: meta?.countries ?? [],
         languages: meta?.languages ?? [],
         cast: meta?.cast ?? [],
+        castCharacters: meta?.castCharacters,
         writers: meta?.writers ?? [],
         composers: meta?.composers ?? [],
         cinematographers: meta?.cinematographers ?? [],
@@ -246,7 +276,11 @@ export function buildLegacyData(library: Library) {
         voteCount: meta?.voteCount ?? null,
         dated: false,
         firstWatched: null,
+        firstWatchedLoggedDate: null,
+        firstWatchedRow: 0,
         lastWatched: null,
+        lastWatchedLoggedDate: null,
+        lastWatchedRow: 0,
         watchCount: 0,
         filmUri: film.filmUri,
         watchlistDate: film.watchlistDate,
@@ -266,9 +300,12 @@ export function buildLegacyData(library: Library) {
       key: entry.id,
       filmId: entry.filmId,
       date: entry.watchedDate,
+      loggedDate: entry.loggedDate,
+      row: entry.sourceRow,
       rewatch: entry.rewatch,
       review: reviewEntryIds.has(entry.id),
-    }));
+    }))
+    .sort(compareDiaryEntries);
 
   const years = [
     ...new Set(diary.map((entry) => Number(entry.date.slice(0, 4)))),

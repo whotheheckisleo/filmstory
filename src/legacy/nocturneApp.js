@@ -1,10 +1,12 @@
 ﻿/* Filmstory Round 3 — shared application engine.
    One information architecture, rendered identically for every visual theme.
    Themes only supply CSS; no behaviour lives in a theme file. */
-export function startNocturneApp(D) {
+export function startNocturneApp(D, options = {}) {
   if (document.body.dataset.nocturneStarted === '1') return;
   document.body.dataset.nocturneStarted = '1';
   document.body.classList.toggle('no-meta', D.allTime.directors.length === 0);
+  const castLoader = options && typeof options.loadFilmCastCharacters === 'function' ? options.loadFilmCastCharacters : null;
+  const castLoadRequests = new Set();
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const MODES = ['all', 'year', 'films', 'directors', 'cast', 'calendar', 'ratings', 'world', 'watchlist'];
   const RATING_COLS = ['0.5', '1', '1.5', '2', '2.5', '3', '3.5', '4', '4.5', '5', 'unrated'];
@@ -45,6 +47,28 @@ export function startNocturneApp(D) {
   const fmtAvg = (n) => (n == null ? '—' : n.toFixed(2));
   const ratingKey = (r) => (r == null ? 'unrated' : String(r));
   const firstYearKey = (f) => (f.dated && f.firstWatched ? f.firstWatched.slice(0, 4) : 'nodate');
+  // Diary order: watched date, logged date, later CSV row, then film id.
+  const compareDiaryEntries = (a, b) => a.date.localeCompare(b.date) || (a.loggedDate || '').localeCompare(b.loggedDate || '') || ((a.row || 0) - (b.row || 0)) || a.filmId.localeCompare(b.filmId);
+  function latestFilmEntry(f, scope) {
+    if (scope.isAll) {
+      if (!f.dated || !f.lastWatched) return null;
+      return { date: f.lastWatched, loggedDate: f.lastWatchedLoggedDate || '', row: f.lastWatchedRow || 0, filmId: f.id };
+    }
+    let latest = null;
+    for (const entry of scope.entries) {
+      if (entry.filmId !== f.id) continue;
+      if (!latest || compareDiaryEntries(entry, latest) > 0) latest = entry;
+    }
+    return latest;
+  }
+  function compareFilmWatchOrder(a, b, scope) {
+    const ea = latestFilmEntry(a, scope);
+    const eb = latestFilmEntry(b, scope);
+    if (!ea && !eb) return a.title.localeCompare(b.title);
+    if (!ea) return 1;
+    if (!eb) return -1;
+    return eb.date.localeCompare(ea.date) || eb.loggedDate.localeCompare(ea.loggedDate) || (eb.row - ea.row) || eb.filmId.localeCompare(ea.filmId);
+  }
   const colName = (col) => (col === 'unrated' ? 'Not rated' : `${ratingWord(Number(col))}★`);
   const posterSafeHtml = (src, title, extraAttrs = '') => `<span class="poster-fallback" aria-hidden="true">${esc(title)}</span>${src ? `<img src="${src}" alt="" loading="lazy"${extraAttrs}>` : ''}`;
   const filmDirectors = (f) => {
@@ -446,17 +470,7 @@ export function startNocturneApp(D) {
     if (sortBy === 'release-desc') return arr.sort((a, b) => filmReleaseKey(b).localeCompare(filmReleaseKey(a)) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
     if (sortBy === 'release-asc') return arr.sort((a, b) => filmReleaseKey(a).localeCompare(filmReleaseKey(b)) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
     if (sortBy === 'watched') {
-      const dateOf = (f) => {
-        if (!f.dated) return '';
-        if (scope.isAll) return f.lastWatched || '';
-        const es = scope.entries.filter((e) => e.filmId === f.id);
-        return es.length ? es[es.length - 1].date : '';
-      };
-      return arr.sort((a, b) => {
-        const da = dateOf(a), db = dateOf(b);
-        if (da !== db) return db.localeCompare(da);
-        return (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title);
-      });
+      return arr.sort((a, b) => compareFilmWatchOrder(a, b, scope) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title));
     }
     return arr.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || b.year - a.year || a.title.localeCompare(b.title));
   }
@@ -539,7 +553,7 @@ export function startNocturneApp(D) {
     const scope = currentScope();
     const films = scope.films.slice();
     films.sort((a, b) => {
-      if (state.sortBy === 'watched') return (b.lastWatched || '').localeCompare(a.lastWatched || '') || (b.firstWatched || '').localeCompare(a.firstWatched || '') || a.title.localeCompare(b.title);
+      if (state.sortBy === 'watched') return compareFilmWatchOrder(a, b, scope) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title);
       if (state.sortBy === 'release-desc') return filmReleaseKey(b).localeCompare(filmReleaseKey(a)) || a.title.localeCompare(b.title);
       if (state.sortBy === 'release-asc') return filmReleaseKey(a).localeCompare(filmReleaseKey(b)) || a.title.localeCompare(b.title);
       if (state.sortBy === 'title') return a.title.localeCompare(b.title);
@@ -812,18 +826,18 @@ export function startNocturneApp(D) {
   function diaryPanelHtml(scope) {
     let title = 'Latest entries';
     let sub = scope.isAll ? `${D.totals.diaryEntries} dated entries across ${D.totals.datedFilms} films` : `${scope.entryCount} diary entries in ${scope.year}`;
-    let entries = scope.entries.slice().sort((a, b) => b.date.localeCompare(a.date) || a.filmId.localeCompare(b.filmId)).slice(0, 5);
+    let entries = scope.entries.slice().sort((a, b) => compareDiaryEntries(b, a)).slice(0, 5);
     let clearAction = null;
     let foot = scope.isAll ? 'Pick a month in the grid to open that year and month here.' : 'Select a highlighted day, or choose a month name, to inspect its entries.';
     if (!scope.isAll && state.selectedDate) {
-      entries = scope.entries.filter((e) => e.date === state.selectedDate).sort((a, b) => a.filmId.localeCompare(b.filmId));
+      entries = scope.entries.filter((e) => e.date === state.selectedDate).sort(compareDiaryEntries);
       title = fmtDateLong(state.selectedDate);
       sub = `${entries.length} diary entr${entries.length === 1 ? 'y' : 'ies'} on this day`;
       clearAction = 'clear-focus';
       foot = 'Only dated diary entries appear on the calendar. Undated watched films never enter a year.';
     } else if (!scope.isAll && state.focusMonth) {
       const m = state.focusMonth;
-      entries = scope.entries.filter((e) => Number(e.date.slice(5, 7)) === m).sort((a, b) => a.date.localeCompare(b.date) || a.filmId.localeCompare(b.filmId));
+      entries = scope.entries.filter((e) => Number(e.date.slice(5, 7)) === m).sort(compareDiaryEntries);
       title = `${D.months[m - 1]} ${scope.year}`;
       sub = `${entries.length} diary entr${entries.length === 1 ? 'y' : 'ies'} in this month`;
       clearAction = 'clear-focus';
@@ -1530,7 +1544,7 @@ export function startNocturneApp(D) {
     return entry.rewatch ? ' \u00b7 Rewatch' : '';
   }
   function statsMilestonesHtml(scope) {
-    const asc = scope.entries.slice().sort((a, b) => a.date.localeCompare(b.date) || a.filmId.localeCompare(b.filmId));
+    const asc = scope.entries.slice().sort(compareDiaryEntries);
     if (!asc.length) return '';
     const total = asc.length;
     const first = asc[0];
@@ -2964,7 +2978,7 @@ export function startNocturneApp(D) {
 
     // Milestones backdrop: one of the 50th/100th/... films or the first film, shuffled.
     // Only when there are no 50-multiples, fall back to the last two entries.
-    const ascEntries = entries.slice().sort((a, b) => a.date.localeCompare(b.date) || a.filmId.localeCompare(b.filmId));
+    const ascEntries = entries.slice().sort(compareDiaryEntries);
     const milestoneFifties = [];
     ascEntries.forEach((entry, index) => {
       if ((index + 1) % 50 === 0) {
@@ -3229,7 +3243,7 @@ export function startNocturneApp(D) {
     const name = profile.givenName || profile.displayName || profile.username || '';
     const rated = scope.films.filter((film) => film.rating != null).slice().sort((a, b) => b.rating - a.rating || (b.popularity ?? 0) - (a.popularity ?? 0) || a.title.localeCompare(b.title));
     const topFilm = rated[0];
-    const entriesAsc = scope.entries.slice().sort((a, b) => a.date.localeCompare(b.date) || a.filmId.localeCompare(b.filmId));
+    const entriesAsc = scope.entries.slice().sort(compareDiaryEntries);
     const firstEntry = entriesAsc[0];
     const lastEntry = entriesAsc[entriesAsc.length - 1];
     const firstFilm = firstEntry ? D.filmById[firstEntry.filmId] : null;
@@ -4063,9 +4077,65 @@ export function startNocturneApp(D) {
       <div class="rf-right">${right}</div>
     </div>`;
   }
+  function filmCastHtml(f, expanded = false) {
+    if (!f || !f.cast || !f.cast.length) return '';
+    const roles = f.castCharacters && typeof f.castCharacters === 'object' ? f.castCharacters : null;
+    const hasMore = f.cast.length > 10;
+    const rows = f.cast.map((name, index) => {
+      const role = roles && Object.prototype.hasOwnProperty.call(roles, name) ? String(roles[name] || '') : '';
+      const extra = hasMore && index >= 10;
+      const attrs = extra ? ` class="is-extra"${expanded ? '' : ' hidden'}` : '';
+      return `<tr${attrs}><td class="cast-actor"><button type="button" class="text-link-inline" data-action="open-record" data-type="actor" data-key="${esc(name)}">${esc(name)}</button></td><td class="cast-role${role ? '' : ' is-empty'}">${role ? esc(role) : '&mdash;'}</td></tr>`;
+    }).join('');
+    const more = hasMore
+      ? `<div class="cast-more"><button type="button" class="text-link cast-toggle" data-action="toggle-cast" aria-expanded="${expanded ? 'true' : 'false'}">${expanded ? 'Show less' : 'Show more'}</button></div>`
+      : '';
+    return `<section class="film-cast" data-cast-film="${esc(f.id)}" aria-labelledby="filmCastTitle">
+      <h2 id="filmCastTitle">Cast</h2>
+      <table class="cast-table">
+        <thead><tr><th scope="col">Actor</th><th scope="col">Role</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      ${more}
+    </section>`;
+  }
+  function toggleCastSection(el) {
+    const section = el.closest && el.closest('.film-cast');
+    if (!section) return;
+    const expanded = el.getAttribute('aria-expanded') === 'true';
+    const next = !expanded;
+    el.setAttribute('aria-expanded', String(next));
+    el.textContent = next ? 'Show less' : 'Show more';
+    section.querySelectorAll('tr.is-extra').forEach((row) => { row.hidden = !next; });
+    announce(next ? 'Showing all cast.' : 'Showing the top 10 cast.');
+  }
+  function requestFilmCastCharacters(f) {
+    if (!f || !castLoader || !f.cast || !f.cast.length) return;
+    if (f.castCharacters !== undefined || castLoadRequests.has(f.id)) return;
+    castLoadRequests.add(f.id);
+    Promise.resolve(castLoader(f.id)).then((characters) => {
+      castLoadRequests.delete(f.id);
+      if (!characters || typeof characters !== 'object') return;
+      const target = (D.filmById && D.filmById[f.id]) || f;
+      target.castCharacters = characters;
+      if (D.watchlistById && D.watchlistById[f.id]) D.watchlistById[f.id].castCharacters = characters;
+      if (state.view === 'record' && state.record && state.record.type === 'film' && state.record.key === f.id) {
+        const currentSection = $('#main .film-cast');
+        if (!currentSection) return;
+        const toggle = currentSection.querySelector('.cast-toggle');
+        const expanded = Boolean(toggle && toggle.getAttribute('aria-expanded') === 'true');
+        const toggleHadFocus = Boolean(toggle && document.activeElement === toggle);
+        currentSection.outerHTML = filmCastHtml(target, expanded);
+        if (toggleHadFocus) {
+          const nextToggle = $('#main .film-cast .cast-toggle');
+          if (nextToggle) nextToggle.focus({ preventScroll: true });
+        }
+      }
+    }).catch(() => { castLoadRequests.delete(f.id); });
+  }
   function renderFilmRecord(f) {
     if (!f) return notFound('film');
-    const entries = D.diary.filter((e) => e.filmId === f.id).slice().sort((a, b) => b.date.localeCompare(a.date));
+    const entries = D.diary.filter((e) => e.filmId === f.id).slice().sort((a, b) => compareDiaryEntries(b, a));
     const allDirectors = filmDirectors(f);
     const primaryDirector = allDirectors[0] || '';
     const sameDirector = primaryDirector ? D.films.filter((x) => filmDirectors(x).includes(primaryDirector) && x.id !== f.id).sort((a, b) => b.year - a.year) : [];
@@ -4091,7 +4161,6 @@ export function startNocturneApp(D) {
       ...(f.language ? [['Language', `<button type="button" class="text-link-inline" data-action="open-record" data-type="language" data-key="${esc(f.language)}">${esc(f.language)}</button>`]] : []),
       ['Release', `${f.year} · <button type="button" class="text-link-inline" data-action="open-record" data-type="decade" data-key="${decadeKey}">${decadeKey}</button>`],
       ...(f.genres.length ? [['Genres', f.genres.map((g) => `<button type="button" class="text-link-inline" data-action="open-record" data-type="genre" data-key="${esc(g)}">${esc(g)}</button>`).join(', ')]] : []),
-      ...(f.cast.length ? [['Cast', f.cast.map((c) => `<button type="button" class="text-link-inline" data-action="open-record" data-type="actor" data-key="${esc(c)}">${esc(c)}</button>`).join(', ')]] : []),
     ].map(([dt, dd]) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`).join('');
     const ratingJump = ratingKey(f.rating);
     const rowJump = yearKey;
@@ -4104,6 +4173,7 @@ export function startNocturneApp(D) {
           ${allDirectors.length ? `<p class="film-credit">Directed by ${allDirectors.map((d) => personInline(d, 'director')).join(', ')}</p>` : ''}
           <div class="film-rating">${ratingHtml}</div>
           <dl class="film-facts">${facts}</dl>
+          ${filmCastHtml(f)}
           <section class="film-history"><h2>Your history</h2>${history}</section>
           <div class="record-actions">
             <button type="button" class="text-link" data-action="jump-ratings" data-kind="col" data-key="${ratingJump}">${ratingJump === 'unrated' ? 'All unrated films' : `All ${ratingWord(Number(ratingJump))}★ films`} in Ratings</button>
@@ -4116,6 +4186,7 @@ export function startNocturneApp(D) {
           <div class="context-block"><p class="ctx-label">In your ${decadeKey}</p><p class="ctx-text">${decadeText} <button type="button" class="text-link-inline" data-action="open-record" data-type="decade" data-key="${decadeKey}">See the decade</button></p></div>
         </aside>
       </div>`;
+    requestFilmCastCharacters(f);
   }
   function collectFilmsFor(type, key) {
     const scope = currentScope();
@@ -4226,7 +4297,7 @@ export function startNocturneApp(D) {
   function renderMonthRecord(key) {
     const [ys, ms] = key.split('-');
     const year = Number(ys), m = Number(ms);
-    const entries = D.diary.filter((e) => e.date.startsWith(key)).sort((a, b) => a.date.localeCompare(b.date));
+    const entries = D.diary.filter((e) => e.date.startsWith(key)).sort(compareDiaryEntries);
     const ids = [...new Set(entries.map((e) => e.filmId))];
     const rw = entries.filter((e) => e.rewatch).length;
     $('#main').innerHTML = `
@@ -4740,6 +4811,7 @@ export function startNocturneApp(D) {
     const action = el.dataset.action;
     if (action === 'home') { e.preventDefault(); home(); return; }
     if (action === 'mode') { setMode(el.dataset.mode); return; }
+    if (action === 'toggle-cast') { toggleCastSection(el); return; }
     if (action === 'people-page') {
       const kind = el.dataset.kind === 'cast' ? 'cast' : 'directors';
       const page = Math.trunc(Number(el.dataset.page));

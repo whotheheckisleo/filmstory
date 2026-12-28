@@ -12,6 +12,7 @@ const metadata: TmdbMetadata = {
   genres: ['Drama'],
   directors: ['Director One'],
   cast: ['Actor One', 'Actor Two'],
+  castCharacters: { 'Actor One': 'Role One', 'Actor Two': 'Role Two' },
   countries: ['Japan'],
   languages: ['Japanese'],
   originalLanguage: 'ja',
@@ -101,6 +102,7 @@ describe('buildLegacyData with TMDb metadata', () => {
       country: 'Japan',
       language: 'Japanese',
       cast: ['Actor One', 'Actor Two'],
+      castCharacters: { 'Actor One': 'Role One', 'Actor Two': 'Role Two' },
       runtime: 100,
       poster: 'https://image.tmdb.org/t/p/w342/alpha.jpg',
       posterLarge: 'https://image.tmdb.org/t/p/w780/alpha.jpg',
@@ -119,6 +121,64 @@ describe('buildLegacyData with TMDb metadata', () => {
     ]);
     expect(data.allTime.countries).toEqual([{ label: 'Japan', count: 2, avg: 4 }]);
     expect(data.allTime.genres).toEqual([{ label: 'Drama', count: 2, avg: 4 }]);
+  });
+
+  it('breaks same-day diary ties by logged date, then CSV row order', () => {
+    const tieLibrary: Library = {
+      ...library,
+      films: [
+        { ...library.films[0], id: 'alpha::2020', title: 'Alpha' },
+        { ...library.films[1], id: 'zeta::2021', title: 'Zeta' },
+      ],
+      diaryEntries: [
+        {
+          id: 'diary:2:zeta',
+          filmId: 'zeta::2021',
+          entryUri: null,
+          loggedDate: '2026-12-27',
+          watchedDate: '2026-12-27',
+          ratingHalfSteps: 8,
+          rewatch: false,
+          tags: [],
+          sourceRow: 10,
+        },
+        {
+          id: 'diary:1:alpha',
+          filmId: 'alpha::2020',
+          entryUri: null,
+          loggedDate: '2026-12-28',
+          watchedDate: '2026-12-27',
+          ratingHalfSteps: 8,
+          rewatch: false,
+          tags: [],
+          sourceRow: 11,
+        },
+      ],
+      tmdbByFilm: {},
+    };
+    const data = buildLegacyData(tieLibrary);
+    expect(data.diary.map((entry) => entry.key)).toEqual(['diary:2:zeta', 'diary:1:alpha']);
+    expect(data.diary[1]).toMatchObject({ loggedDate: '2026-12-28', row: 11 });
+    expect(data.filmById['alpha::2020']).toMatchObject({
+      lastWatched: '2026-12-27',
+      lastWatchedLoggedDate: '2026-12-28',
+      lastWatchedRow: 11,
+    });
+    expect(data.filmById['zeta::2021']).toMatchObject({
+      lastWatched: '2026-12-27',
+      lastWatchedLoggedDate: '2026-12-27',
+      lastWatchedRow: 10,
+    });
+
+    const sameLogged: Library = {
+      ...tieLibrary,
+      diaryEntries: tieLibrary.diaryEntries.map((entry) => ({
+        ...entry,
+        loggedDate: '2026-12-27',
+      })),
+    };
+    const sameData = buildLegacyData(sameLogged);
+    expect(sameData.diary.map((entry) => entry.key)).toEqual(['diary:2:zeta', 'diary:1:alpha']);
   });
 
   it('keeps watchlist films out of watched stats and exposes their own metadata', () => {

@@ -2859,3 +2859,106 @@ a:focus-visible,
     color: var(--fs-text);
   }
 }
+
+/* ---------- Film record cast ---------- */
+.film-cast {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--fs-line-2);
+}
+
+.film-cast h2 {
+  margin: 0 0 10px;
+  color: var(--fs-text);
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.cast-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cast-table th {
+  padding: 0 16px 8px 0;
+  border-bottom: 1px solid var(--fs-line-2);
+  color: var(--fs-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.cast-table td {
+  padding: 10px 16px 10px 0;
+  border-bottom: 1px solid var(--fs-line);
+  color: var(--fs-secondary);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.4;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.cast-table th:first-child,
+.cast-table td:first-child {
+  width: 42%;
+}
+
+.cast-table th:last-child,
+.cast-table td:last-child {
+  padding-right: 0;
+}
+
+.cast-table td.cast-actor {
+  color: var(--fs-text);
+}
+
+.cast-table td.cast-actor .text-link-inline {
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.cast-table td.cast-role.is-empty {
+  color: var(--fs-faint);
+}
+
+.cast-table tr[hidden] {
+  display: none;
+}
+
+.cast-more {
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .film-cast {
+    margin-top: 22px;
+    padding-top: 16px;
+  }
+
+  .film-cast h2 {
+    font-size: 22px;
+  }
+
+  .cast-table th {
+    padding-right: 12px;
+  }
+
+  .cast-table td {
+    padding: 9px 12px 9px 0;
+    font-size: 13px;
+  }
+
+  .cast-table th:first-child,
+  .cast-table td:first-child {
+    width: 46%;
+  }
+
+  .cast-table td.cast-actor .text-link-inline {
+    font-size: 13px;
+  }
+}

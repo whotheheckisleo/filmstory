@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { enrichWatchlist, missingWatchlistTmdbFilms } from '../data/enrich';
 import { buildLegacyData } from '../data/legacy';
+import { saveLibrary } from '../data/storage';
+import { fetchCastCharactersForMetadata } from '../data/tmdb';
 import type { Library } from '../data/types';
 import { startNocturneApp } from '../legacy/nocturneApp.js';
 import LibraryImportButton from './LibraryImportButton';
@@ -44,6 +46,10 @@ export default function Explorer({
   const started = useRef(false);
   const onLibraryChangeRef = useRef(onLibraryChange);
   onLibraryChangeRef.current = onLibraryChange;
+  const libraryRef = useRef(library);
+  useEffect(() => {
+    libraryRef.current = library;
+  }, [library]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggleRef = useRef<HTMLButtonElement>(null);
 
@@ -72,8 +78,68 @@ export default function Explorer({
     if (started.current) return;
     started.current = true;
     document.body.classList.add('theme-filmstory');
+
+    const applyCastCharacters = async (
+      filmId: string,
+    ): Promise<Record<string, string> | null> => {
+      const baseLibrary = libraryRef.current;
+      const meta = baseLibrary.tmdbByFilm?.[filmId];
+      if (!meta) return null;
+      if (meta.castCharacters) return meta.castCharacters;
+      let characters: Record<string, string> | null = null;
+      try {
+        characters = await fetchCastCharactersForMetadata(meta);
+      } catch {
+        return null;
+      }
+      if (!characters) return null;
+      const currentLibrary = libraryRef.current;
+      const currentMeta = currentLibrary.tmdbByFilm?.[filmId] ?? meta;
+      const nextLibrary: Library = {
+        ...currentLibrary,
+        tmdbByFilm: {
+          ...(currentLibrary.tmdbByFilm ?? {}),
+          [filmId]: { ...currentMeta, castCharacters: characters },
+        },
+      };
+      libraryRef.current = nextLibrary;
+      try {
+        await saveLibrary(nextLibrary);
+      } catch {
+        // Keep the refreshed cast for this session even if browser storage is unavailable.
+      }
+      onLibraryChangeRef.current?.(nextLibrary);
+      return characters;
+    };
+
     const legacyData = buildLegacyData(library);
-    const api = startNocturneApp(legacyData) as NocturneApi | undefined;
+    const api = startNocturneApp(legacyData, {
+      loadFilmCastCharacters: applyCastCharacters,
+    }) as NocturneApi | undefined;
+
+    const preserveRefreshedCast = (next: Library): { library: Library; changed: boolean } => {
+      const latest = libraryRef.current;
+      if (latest === library || !latest.tmdbByFilm || !next.tmdbByFilm) {
+        return { library: next, changed: false };
+      }
+      let changed = false;
+      const tmdbByFilm: NonNullable<Library['tmdbByFilm']> = { ...next.tmdbByFilm };
+      for (const [id, latestMeta] of Object.entries(latest.tmdbByFilm)) {
+        const nextMeta = tmdbByFilm[id];
+        if (!nextMeta) continue;
+        if (
+          latestMeta.tmdbId === nextMeta.tmdbId &&
+          latestMeta.castCharacters &&
+          !nextMeta.castCharacters
+        ) {
+          tmdbByFilm[id] = { ...nextMeta, castCharacters: latestMeta.castCharacters };
+          changed = true;
+        }
+      }
+      return changed
+        ? { library: { ...next, tmdbByFilm }, changed: true }
+        : { library: next, changed: false };
+    };
 
     const missingWatchlist = missingWatchlistTmdbFilms(library);
     const controller = new AbortController();
@@ -97,13 +163,35 @@ export default function Explorer({
             current: progress.current,
           });
         },
-      }).then((outcome) => {
+      }).then(async (outcome) => {
         if (!active) return;
         if (outcome.status === 'unavailable') {
           api.setWatchlistJob({ status: 'unavailable', message: outcome.message });
+          if (outcome.library !== library) {
+            const merged = preserveRefreshedCast(outcome.library);
+            libraryRef.current = merged.library;
+            if (merged.changed) {
+              try {
+                await saveLibrary(merged.library);
+              } catch {
+                // The in-memory library still has the refreshed cast.
+              }
+            }
+            onLibraryChangeRef.current?.(merged.library);
+          }
           return;
         }
-        const updatedLegacy = buildLegacyData(outcome.library);
+        const merged = preserveRefreshedCast(outcome.library);
+        if (merged.changed) {
+          libraryRef.current = merged.library;
+          try {
+            await saveLibrary(merged.library);
+          } catch {
+            // The in-memory library still has the refreshed cast.
+          }
+        }
+        if (!active) return;
+        const updatedLegacy = buildLegacyData(merged.library);
         const failed = outcome.status === 'failed';
         api.applyWatchlistData(
           updatedLegacy.watchlistFilms,
@@ -117,7 +205,7 @@ export default function Explorer({
               }
             : null,
         );
-        onLibraryChangeRef.current?.(outcome.library);
+        onLibraryChangeRef.current?.(merged.library);
       });
     }
 

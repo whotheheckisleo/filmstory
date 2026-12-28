@@ -72,6 +72,9 @@ export interface TmdbMetadata {
   genres: string[];
   directors: string[];
   cast: string[];
+  /** Actor name to character name, from TMDb cast credits. Missing on older cached metadata. */
+  castCharacters?: Record<string, string>;
+  mediaType?: 'movie' | 'tv';
   countries: string[];
   languages: string[];
   writers?: string[];

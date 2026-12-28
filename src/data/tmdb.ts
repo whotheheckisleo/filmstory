@@ -62,7 +62,7 @@ export interface TmdbMovieDetails {
   production_companies?: Array<{ id?: number; name?: string }>;
   spoken_languages?: Array<{ iso_639_1?: string; name?: string; english_name?: string }>;
   credits?: {
-    cast?: Array<{ name?: string; order?: number; profile_path?: string | null }>;
+    cast?: Array<{ name?: string; order?: number; character?: string | null; profile_path?: string | null }>;
     crew?: Array<{ name?: string; job?: string; profile_path?: string | null }>;
   };
 }
@@ -85,7 +85,7 @@ export interface TmdbTvDetails {
   spoken_languages?: Array<{ iso_639_1?: string; name?: string; english_name?: string }>;
   created_by?: Array<{ name?: string }>;
   credits?: {
-    cast?: Array<{ name?: string; order?: number; profile_path?: string | null }>;
+    cast?: Array<{ name?: string; order?: number; character?: string | null; profile_path?: string | null }>;
     crew?: Array<{ name?: string; job?: string; profile_path?: string | null }>;
   };
 }
@@ -311,6 +311,27 @@ export function matchTmdbFilm(
   return exactTitle && best.score >= 100 ? best.result : null;
 }
 
+function cleanCharacter(value: string | null | undefined): string {
+  return (value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function castFromCredits(
+  cast: Array<{ name?: string; order?: number; character?: string | null }> | undefined,
+): { cast: string[]; castCharacters: Record<string, string> } {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  const characters: Record<string, string> = {};
+  for (const member of (cast ?? []).slice().sort((a, b) => (a.order ?? 999) - (b.order ?? 999))) {
+    const name = (member.name ?? '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+    const character = cleanCharacter(member.character);
+    if (character) characters[name] = character;
+  }
+  return { cast: names, castCharacters: characters };
+}
+
 function uniqueNames(names: Array<string | undefined>, limit?: number): string[] {
   const seen = new Set<string>();
   const output: string[] = [];
@@ -331,12 +352,7 @@ export function buildTmdbMetadata(
   const releaseDate = details.release_date ?? result.release_date ?? null;
   const matchedYear = releaseDate ? Number(releaseDate.slice(0, 4)) : null;
   const runtime = details.runtime ?? null;
-  const cast = uniqueNames(
-    (details.credits?.cast ?? [])
-      .slice()
-      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
-      .map((member) => member.name),
-  );
+  const { cast, castCharacters } = castFromCredits(details.credits?.cast);
   const crew = details.credits?.crew ?? [];
   const directors = uniqueNames(
     crew.filter((member) => member.job === 'Director').map((member) => member.name),
@@ -373,6 +389,8 @@ export function buildTmdbMetadata(
     studios: uniqueNames((details.production_companies ?? []).map((company) => company.name)),
     personImages,
     cast,
+    castCharacters,
+    mediaType: 'movie',
     countries: uniqueNames((details.production_countries ?? []).map((country) => country.name)),
     languages: uniqueNames(
       (details.spoken_languages ?? []).map((language) => language.english_name ?? language.name),
@@ -442,12 +460,7 @@ export function buildTmdbMetadataFromTv(
     ...(details.created_by ?? []).map((creator) => creator.name),
     ...crew.filter((member) => member.job === 'Director').map((member) => member.name),
   ]);
-  const cast = uniqueNames(
-    (details.credits?.cast ?? [])
-      .slice()
-      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
-      .map((member) => member.name),
-  );
+  const { cast, castCharacters } = castFromCredits(details.credits?.cast);
 
   return {
     tmdbId: details.id ?? result.id,
@@ -471,6 +484,8 @@ export function buildTmdbMetadataFromTv(
     ),
     studios: uniqueNames((details.production_companies ?? []).map((company) => company.name)),
     cast,
+    castCharacters,
+    mediaType: 'tv',
     countries: uniqueNames((details.production_countries ?? []).map((country) => country.name)),
     languages: uniqueNames(
       (details.spoken_languages ?? []).map((language) => language.english_name ?? language.name),
@@ -483,6 +498,55 @@ export function buildTmdbMetadataFromTv(
     matchedYear: Number.isFinite(matchedYear) ? matchedYear : null,
     matchVersion: 6,
   };
+}
+
+function titleMatchesAny(titles: Array<string | undefined>, expected: string[]): boolean {
+  return titles
+    .map((title) => normalizeTitle(title))
+    .some((title) => Boolean(title) && expected.includes(title));
+}
+
+export async function fetchCastCharactersForMetadata(
+  metadata: TmdbMetadata,
+  signal?: AbortSignal,
+): Promise<Record<string, string> | null> {
+  if (metadata.castCharacters) return metadata.castCharacters;
+  const expectedTitles = [metadata.title, metadata.matchedTitle]
+    .map((title) => normalizeTitle(title))
+    .filter(Boolean);
+  if (expectedTitles.length === 0) return null;
+
+  if (metadata.mediaType === 'tv') {
+    const details = await fetchTvDetails(metadata.tmdbId, signal);
+    if (!titleMatchesAny([details.name, details.original_name], expectedTitles)) return null;
+    return castFromCredits(details.credits?.cast).castCharacters;
+  }
+  if (metadata.mediaType === 'movie') {
+    const details = await fetchMovieDetails(metadata.tmdbId, signal);
+    if (!titleMatchesAny([details.title, details.original_title], expectedTitles)) return null;
+    return castFromCredits(details.credits?.cast).castCharacters;
+  }
+
+  // Older metadata did not record whether the match came from a movie or a TV entry.
+  try {
+    const details = await fetchMovieDetails(metadata.tmdbId, signal);
+    if (titleMatchesAny([details.title, details.original_title], expectedTitles)) {
+      return castFromCredits(details.credits?.cast).castCharacters;
+    }
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    if (!(cause instanceof TmdbError && cause.status === 404)) throw cause;
+  }
+  try {
+    const details = await fetchTvDetails(metadata.tmdbId, signal);
+    if (titleMatchesAny([details.name, details.original_name], expectedTitles)) {
+      return castFromCredits(details.credits?.cast).castCharacters;
+    }
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    if (!(cause instanceof TmdbError && cause.status === 404)) throw cause;
+  }
+  return null;
 }
 
 export async function resolveTmdbMetadata(
